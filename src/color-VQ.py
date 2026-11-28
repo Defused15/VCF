@@ -60,6 +60,36 @@ class CoDec(denoiser.CoDec):
         output_size = self.decode_write(img)
         return output_size
 
+    def quantize_fn(self, img, fn):
+        '''Quantize the 3-component vectors of <img> (for example, the
+        color coefficients of a subband of a spatial transform). The
+        codebook is saved in <fn>_centroids.npz. Returns the labels.'''
+        logging.debug(f"trace img={img}")
+        logging.debug(f"trace fn={fn}")
+        height, width, N_comps = img.shape
+        vectors = img.reshape((-1, N_comps)).astype(np.float64)
+        N_clusters = min(self.N_clusters, len(np.unique(vectors, axis=0)))
+        if N_clusters < self.N_clusters:
+            logging.warning(f"Using {N_clusters} clusters instead of {self.N_clusters} for {fn} (not enough different vectors)")
+        k_means = cluster.KMeans(init="k-means++", n_clusters=N_clusters, n_init=1)
+        k_means.fit(vectors)
+        # Coefficients can be negative or larger than 255.
+        centroids = k_means.cluster_centers_.astype(np.float32)
+        labels = k_means.labels_.reshape((height, width)).astype(np.uint16)
+        codebook_fn = f"{fn}_centroids.npz"
+        np.savez_compressed(file=codebook_fn, a=centroids)
+        self.total_output_size += os.path.getsize(codebook_fn)
+        return labels
+
+    def dequantize_fn(self, labels, fn):
+        '''Inverse of quantize_fn().'''
+        logging.debug(f"trace fn={fn}")
+        codebook_fn = f"{fn}_centroids.npz"
+        self.total_input_size += os.path.getsize(codebook_fn)
+        centroids = np.load(file=codebook_fn)['a']
+        labels = np.asarray(labels).astype(np.int64)
+        return centroids[labels]
+
     # Vector quantization on the image by clustering RGB triplets
     # into N_clusters using KMeans
     def quantize(self, img):

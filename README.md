@@ -41,6 +41,13 @@ Using the 2D-DWT (the first 10 frames, 3 levels of decomposition and TIFF, the d
       ls /tmp/encoded_0000_*.tif        # One file per subband and frame
       ffplay -loop 0 /tmp/decoded_%04d.png
 
+Using the 2D-DWT with YCrCb, color vector quantization (16 clusters per subband) and PNG:
+
+      python III.py encode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG -N 10
+      python III.py decode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
+      ls /tmp/encoded_0000_*            # One .png and one codebook (_centroids.npz) per subband and frame
+      ffplay -loop 0 /tmp/decoded_%04d.png
+
 The decoder must use the same parameters as the encoder. Encoded frames are written to `/tmp/encoded_NNNN*` (`-e` changes the prefix) and decoded frames to `/tmp/decoded_NNNN.png` (`-d`).
 
 ## Codecs organization and [parameters]
@@ -58,6 +65,7 @@ Only the specific parameters of the codec have been indicated. This means, for e
 
 	wget http://www.hpca.ual.es/~vruiz/videos/mobile_352x288x30x420x300.mp4 -P /tmp/
 	cd src
-	python III.py encode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG -N 10
+	python III.py encode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
+	python III.py decode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
 	
  

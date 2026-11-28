@@ -26,8 +26,18 @@ class CoDec(EIC.CoDec):
         logging.debug(f"Input to io.BytesIO() witn range [{np.min(img)}, {np.max(img)}]")
         assert (img.dtype == np.uint8) or (img.dtype == np.uint16), f"current type = {img.dtype}"
         compressed_img = io.BytesIO()
-        # https://imageio.readthedocs.io/en/stable/examples.html#writing-to-bytes-encoding
-        iio.imwrite(compressed_img, img, plugin="pillow", extension=".png")
+        if img.dtype == np.uint16 and img.ndim == 3:
+            # Pillow cannot write (nor read) 16-bit color PNG images.
+            if img.shape[2] == 3:
+                img = cv.cvtColor(img, cv.COLOR_RGB2BGR)
+            elif img.shape[2] == 4:
+                img = cv.cvtColor(img, cv.COLOR_RGBA2BGRA)
+            ok, buf = cv.imencode(".png", img, [cv.IMWRITE_PNG_COMPRESSION, COMPRESSION_LEVEL])
+            assert ok, "cv.imencode() failed"
+            compressed_img.write(buf.tobytes())
+        else:
+            # https://imageio.readthedocs.io/en/stable/examples.html#writing-to-bytes-encoding
+            iio.imwrite(compressed_img, img, plugin="pillow", extension=".png")
         return compressed_img
 
     def compress(self, img, fn="/tmp/encoded"):
@@ -37,8 +47,16 @@ class CoDec(EIC.CoDec):
     def decompress_fn(self, compressed_img, fn):
         logging.debug(f"trace compressed_img={compressed_img[10]}")
         logging.debug(f"trace fn={fn}")
-        compressed_img = io.BytesIO(compressed_img)
-        img = skimage_io.imread(fname=compressed_img)
+        # IHDR: bit depth at byte 24, color type (2=RGB, 6=RGBA) at byte 25.
+        if compressed_img[24] == 16 and compressed_img[25] in (2, 6):
+            img = cv.imdecode(np.frombuffer(compressed_img, np.uint8), cv.IMREAD_UNCHANGED)
+            if img.shape[2] == 3:
+                img = cv.cvtColor(img, cv.COLOR_BGR2RGB)
+            else:
+                img = cv.cvtColor(img, cv.COLOR_BGRA2RGBA)
+        else:
+            compressed_img = io.BytesIO(compressed_img)
+            img = skimage_io.imread(fname=compressed_img)
         logging.debug(f"Output from skimage_io.imread() witn range [{np.min(img)}, {np.max(img)}]")
         logging.debug(f"img.dtype={img.dtype}")
         return img

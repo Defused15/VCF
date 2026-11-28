@@ -133,6 +133,7 @@ class CoDec(CT.CoDec):
                 spatial_resolution_k.append(subband_k)
                 subband_index += 1
             decom_k.append(tuple(spatial_resolution_k))
+            resolution_index -= 1
         return decom_k
 
     def dequantize_decom_fn(self, decom_k, fn):
@@ -157,6 +158,7 @@ class CoDec(CT.CoDec):
                 spatial_resolution_y.append(subband_y)
                 subband_index += 1
             decom_y.append(tuple(spatial_resolution_y))
+            resolution_index -= 1
         return decom_y
 
     def write_decom_fn(self, decom, fn):
