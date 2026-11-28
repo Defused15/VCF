@@ -19,13 +19,29 @@ A programming environment to test and develop image and video compression algori
       python PNG.py decode
       display /tmp/decoded.png
 
-### Video coding (example)
+### Video coding (examples)
 
+III encodes each frame of the video independently with the selected 2D image codec. First, download the default input video:
+
+      wget http://www.hpca.ual.es/~vruiz/videos/mobile_352x288x30x420x300.mp4 -P /tmp/
       cd src
-      python III.py encode
-      ffplay /tmp/encoded_%04d.tif
-      python III.py decode
-      ffplay /tmp/decoded_%04d.png
+
+Using the 2D-DCT (the first 10 frames, YCrCb, deadzone quantization with step 64 and PNG):
+
+      python III.py encode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG -N 10
+      python III.py decode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG
+      ls /tmp/encoded_????.png          # Code-stream of each frame
+      cat /tmp/encoded_III.txt          # Manifest (number of frames, size, BPP, ...)
+      ffplay -loop 0 /tmp/decoded_%04d.png
+
+Using the 2D-DWT (the first 10 frames, 3 levels of decomposition and TIFF, the default entropy codec):
+
+      python III.py encode -T 2D-DWT -l 3 -N 10
+      python III.py decode -T 2D-DWT -l 3
+      ls /tmp/encoded_0000_*.tif        # One file per subband and frame
+      ffplay -loop 0 /tmp/decoded_%04d.png
+
+The decoder must use the same parameters as the encoder. Encoded frames are written to `/tmp/encoded_NNNN*` (`-e` changes the prefix) and decoded frames to `/tmp/decoded_NNNN.png` (`-d`).
 
 ## Codecs organization and [parameters]
 
@@ -42,6 +58,6 @@ Only the specific parameters of the codec have been indicated. This means, for e
 
 	wget http://www.hpca.ual.es/~vruiz/videos/mobile_352x288x30x420x300.mp4 -P /tmp/
 	cd src
-	python III.py encode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
+	python III.py encode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG -N 10
 	
  
