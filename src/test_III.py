@@ -306,6 +306,11 @@ class Compatibility(unittest.TestCase):
         ("color-VQ.py", [], [], True),
         ("color-VQ.py", ["-q", "16"], ["-q", "16"], True),
         ("color-VQ.py", ["-q", "16"], ["-q", "16", "-f", "gaussian_blur", "-s", "5"], True),
+        ("deadzone.py", [], ["-f", "gaussian_blur", "-s", "5"], True),
+        ("LloydMax.py", [], ["-f", "gaussian_blur", "-s", "5"], True),
+        ("LloydMax.py", ["-q", "64", "-c", "PNM"], ["-q", "64", "-c", "PNM"], True),
+        ("VQ.py", [], [], False),
+        ("VQ.py", [], ["-f", "gaussian_blur", "-s", "5"], False),
     ]
 
     @classmethod

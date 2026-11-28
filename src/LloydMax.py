@@ -35,11 +35,12 @@ parser.parser_decode.add_argument("-m", "--min_val", type=parser.int_or_str, hel
 parser.parser_decode.add_argument("-n", "--max_val", type=parser.int_or_str, help=f"Default max_val (default: {default_max_val})", default=default_max_val)
 
 args = parser.parser.parse_known_args()[0]
-try:
+if hasattr(args, "filter"):
     print("Denoising filter =", args.filter) # Don't delete this!!
     denoiser = importlib.import_module(args.filter)
-except:
-    # Remember that the filter is only active when decoding.
+else:
+    # Remember that the filter is only active when decoding. Errors importing the
+    # filter (for example, a missing package) are not hidden.
     denoiser = importlib.import_module("no_filter")
 
 class CoDec(denoiser.CoDec):
