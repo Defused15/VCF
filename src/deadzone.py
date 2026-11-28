@@ -33,11 +33,12 @@ parser.parser_decode.add_argument("-q", "--QSS", type=parser.int_or_str, help=f"
 parser.parser_decode.add_argument("-f", "--filter", type=parser.int_or_str, help=f"Denoising filter (default: {default_filter})", default=default_filter)
 
 args = parser.parser.parse_known_args()[0]
-try:
+if hasattr(args, "filter"):
     print("Denoising filter =", args.filter) # Don't delete this !
     denoiser = importlib.import_module(args.filter)
-except:
-    # Remember that the filter is only active when decoding.
+else:
+    # Remember that the filter is only active when decoding. Errors importing the
+    # filter (for example, a missing package) are not hidden.
     denoiser = importlib.import_module("no_filter")
 
 #EC = importlib.import_module(args.entropy_image_codec)

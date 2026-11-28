@@ -1,5 +1,6 @@
-'''Unit tests of PNG.py (16-bit color images) and color-VQ.py
-(quantize_fn/dequantize_fn). Run from src/:
+'''Unit tests of PNG.py (16-bit color images), color-VQ.py
+(quantize_fn/dequantize_fn) and of the import of the decoding filter
+in the quantizers. Run from src/:
 
     python test_image_codecs.py
 '''
@@ -121,6 +122,44 @@ class Color_VQ_fn(unittest.TestCase):
         k2 = png.decompress(png.compress((k + 128).astype(np.uint8)).getvalue()).astype(np.int16) - 128
         self.assertTrue(np.array_equal(k2, k))
         self.assertTrue(np.allclose(self.codec.dequantize_fn(k2, self.fn), self.codec.dequantize_fn(k, self.fn)))
+
+class Filter_import(unittest.TestCase):
+    '''The quantizers import the decoding filter (-f) only when
+    decoding. Errors importing it must not be hidden.'''
+
+    QUANTIZERS = ("deadzone", "LloydMax", "VQ", "color-VQ")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_codec(self, script, *args, env=None):
+        import subprocess
+        return subprocess.run([sys.executable, script, *args], cwd=SRC, env=env,
+                              capture_output=True, text=True)
+
+    def test_missing_package_is_reported(self):
+        # Simulate that netpbmfile (used by PNM.py) is not installed.
+        with open(os.path.join(self.dir.name, "sitecustomize.py"), "w") as f:
+            f.write("import sys\nsys.modules['netpbmfile'] = None\n")
+        env = dict(os.environ, PYTHONPATH=self.dir.name)
+        enc = os.path.join(self.dir.name, "encoded")
+        for q in self.QUANTIZERS:
+            with self.subTest(quantizer=q):
+                p = self.run_codec(f"{q}.py", "decode", "-c", "PNM", "-e", enc, "-d", enc + ".png", env=env)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("netpbmfile", p.stderr)
+                self.assertNotIn("conflicting option strings", p.stderr)
+
+    def test_unknown_filter_is_reported(self):
+        enc = os.path.join(self.dir.name, "encoded")
+        for q in self.QUANTIZERS:
+            with self.subTest(quantizer=q):
+                p = self.run_codec(f"{q}.py", "decode", "-f", "no_such_filter", "-e", enc, "-d", enc + ".png")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("No module named 'no_such_filter'", p.stderr)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
