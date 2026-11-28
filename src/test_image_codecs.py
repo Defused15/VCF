@@ -1,0 +1,126 @@
+'''Unit tests of PNG.py (16-bit color images) and color-VQ.py
+(quantize_fn/dequantize_fn). Run from src/:
+
+    python test_image_codecs.py
+'''
+
+import io
+import os
+import sys
+import logging
+import tempfile
+import importlib
+import unittest
+import numpy as np
+import imageio.v3 as iio
+
+SRC = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, SRC)
+
+# The VCF modules parse the command line when they are imported.
+_argv = sys.argv
+sys.argv = ["test", "encode", "-c", "PNG"]
+import parser as vcf_parser
+PNG = importlib.import_module("PNG")
+color_VQ = importlib.import_module("color-VQ")
+args = vcf_parser.parser.parse_known_args()[0]
+sys.argv = _argv
+logging.disable(logging.CRITICAL)
+
+rng = np.random.default_rng(0)
+
+class PNG_16_bits(unittest.TestCase):
+
+    def setUp(self):
+        self.codec = PNG.CoDec(args)
+
+    def roundtrip(self, img):
+        compressed = self.codec.compress(img)
+        data = compressed.getvalue()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        return data, self.codec.decompress(data)
+
+    def test_RGB_16_bits_is_lossless(self):
+        img = rng.integers(0, 65536, size=(37, 53, 3), dtype=np.uint16)
+        data, y = self.roundtrip(img)
+        self.assertEqual((data[24], data[25]), (16, 2))  # 16 bits, RGB
+        self.assertEqual(y.dtype, np.uint16)
+        self.assertTrue(np.array_equal(y, img))
+
+    def test_RGBA_16_bits_is_lossless(self):
+        img = rng.integers(0, 65536, size=(20, 30, 4), dtype=np.uint16)
+        data, y = self.roundtrip(img)
+        self.assertEqual((data[24], data[25]), (16, 6))  # 16 bits, RGBA
+        self.assertTrue(np.array_equal(y, img))
+
+    def test_channel_order_is_RGB(self):
+        img = np.zeros((4, 4, 3), dtype=np.uint16)
+        img[..., 0] = 1000
+        img[..., 2] = 60000
+        _, y = self.roundtrip(img)
+        self.assertTrue(np.all(y[..., 0] == 1000) and np.all(y[..., 2] == 60000))
+
+    def test_previous_behaviour_is_kept(self):
+        '''8-bit images and 16-bit gray images are still written with
+        pillow (same bytes as before) and read with skimage.'''
+        for img in (rng.integers(0, 256, size=(31, 17, 3), dtype=np.uint8),
+                    rng.integers(0, 256, size=(31, 17), dtype=np.uint8),
+                    rng.integers(0, 65536, size=(31, 17), dtype=np.uint16)):
+            with self.subTest(shape=img.shape, dtype=img.dtype):
+                expected = io.BytesIO()
+                iio.imwrite(expected, img, plugin="pillow", extension=".png")
+                data, y = self.roundtrip(img)
+                self.assertEqual(data, expected.getvalue())
+                self.assertTrue(np.array_equal(y, img))
+
+class Color_VQ_fn(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.fn = os.path.join(self.dir.name, "encoded_LL_3")
+        self.codec = color_VQ.CoDec(args)
+        self.codec.N_clusters = 16
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_coefficients_out_of_8_bits_range(self):
+        '''Vectors with negative and > 255 components. With at most
+        N_clusters different vectors the reconstruction is exact.'''
+        codebook = rng.integers(-2000, 2000, size=(10, 3)).astype(np.float32)
+        img = codebook[rng.integers(0, 10, size=(40, 30))]
+        k = self.codec.quantize_fn(img, self.fn)
+        self.assertEqual(k.shape, (40, 30))
+        self.assertEqual(k.dtype, np.uint16)
+        self.assertTrue(os.path.isfile(self.fn + "_centroids.npz"))
+        y = self.codec.dequantize_fn(k, self.fn)
+        self.assertEqual(y.shape, img.shape)
+        self.assertTrue(np.allclose(y, img))
+
+    def test_more_vectors_than_clusters(self):
+        img = rng.normal(0, 300, size=(64, 48, 3))
+        k = self.codec.quantize_fn(img, self.fn)
+        self.assertLess(int(k.max()), 16)
+        y = self.codec.dequantize_fn(k, self.fn)
+        self.assertEqual(y.shape, img.shape)
+        # Quantization reduces the error with respect to a constant image.
+        self.assertLess(np.mean((y - img) ** 2), np.mean((img - img.mean(axis=(0, 1))) ** 2))
+
+    def test_fewer_different_vectors_than_clusters(self):
+        img = np.zeros((8, 8, 3))
+        img[4:] = [-5, 300, 7]
+        k = self.codec.quantize_fn(img, self.fn)
+        self.assertEqual(len(np.unique(k)), 2)
+        self.assertTrue(np.allclose(self.codec.dequantize_fn(k, self.fn), img))
+
+    def test_labels_survive_the_entropy_codec(self):
+        '''As in 2D-DWT: labels + 128, compressed with PNG, decompressed, - 128.'''
+        img = rng.normal(0, 100, size=(36, 44, 3))
+        k = self.codec.quantize_fn(img, self.fn)
+        png = PNG.CoDec(args)
+        k2 = png.decompress(png.compress((k + 128).astype(np.uint8)).getvalue()).astype(np.int16) - 128
+        self.assertTrue(np.array_equal(k2, k))
+        self.assertTrue(np.allclose(self.codec.dequantize_fn(k2, self.fn), self.codec.dequantize_fn(k, self.fn)))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
