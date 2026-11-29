@@ -111,7 +111,15 @@ class CoDec(denoiser.CoDec):
             len_codebook = os.path.getsize(f"{fn}_centroids_{c}.gz")
             logging.info(f"Written {len_codebook} bytes in {self.args.encoded}_centroids_{c}.gz")
             self.total_output_size += len_codebook
-            k[..., c] = self.Q.encode(extended_img[..., c])
+            k_c = self.Q.encode(extended_img[..., c])
+            # Samples out of [min_val, max_val] would produce indexes
+            # without a centroid (IndexError or a wrong centroid when
+            # decoding). They are saturated to the first/last bin.
+            N_bins = len(centroids)
+            if np.min(k_c) < 0 or np.max(k_c) >= N_bins:
+                logging.warning(f"{fn}: component {c} has samples out of [{min_val}, {max_val}] (range [{np.min(extended_img[..., c])}, {np.max(extended_img[..., c])}]), saturated. Use -m and -n to change the range.")
+                k_c = np.clip(k_c, 0, N_bins - 1)
+            k[..., c] = k_c
         return k
 
     def quantize(self, img, fn="/tmp/encoded"):

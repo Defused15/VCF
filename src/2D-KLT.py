@@ -611,7 +611,7 @@ class CoDec(CT.CoDec):
 
             # Cuantizar los coeficientes para reducir la precisión
             try:
-                decom_k = self.quantize_decom(decom_img)
+                decom_k = self.quantize_decom(decom_img, out_fn)
             except Exception as e:
                 raise ValueError(f"Error en cuantización: {e}")
 
@@ -680,7 +680,7 @@ class CoDec(CT.CoDec):
                 raise ValueError(f"out_fn debe ser string, recibido: {type(out_fn)}")
 
             # Validar que los archivos existen
-            files_to_check = [in_fn + ".tif", f"{in_fn}_shape.bin", f"{in_fn}_weights.npz"]
+            files_to_check = [in_fn + self.file_extension, f"{in_fn}_shape.bin", f"{in_fn}_weights.npz"]
             for file_path in files_to_check:
                 if not os.path.exists(file_path):
                     raise FileNotFoundError(f"Archivo necesario no encontrado: {file_path}")
@@ -741,7 +741,7 @@ class CoDec(CT.CoDec):
 
             # Deshaceer la cuantización
             try:
-                decom_y = self.dequantize_decom(decom_k)
+                decom_y = self.dequantize_decom(decom_k, in_fn)
             except Exception as e:
                 raise ValueError(f"Error en desdecuantización: {e}")
 
@@ -850,13 +850,14 @@ class CoDec(CT.CoDec):
             out_fn = self.args.decoded if hasattr(self.args, 'decoded') and self.args.decoded != "/docs/decoded/" else "../docs/decoded/lbt_decoded.jpg"
         return self.decode_fn(in_fn, out_fn)
 
-    def quantize_decom(self, decom):
-        """Cuantiza los coeficientes descompuestos."""
-        return self.quantize(decom)
+    def quantize_decom(self, decom, fn="/tmp/encoded"):
+        """Cuantiza los coeficientes descompuestos. fn es el prefijo de
+        los ficheros que usa el cuantificador (por ejemplo, el codebook)."""
+        return self.quantize_fn(decom, fn)
 
-    def dequantize_decom(self, decom_k):
+    def dequantize_decom(self, decom_k, fn="/tmp/encoded"):
         """Deshace la cuantización de los coeficientes."""
-        return self.dequantize(decom_k)
+        return self.dequantize_fn(decom_k, fn)
 
 if __name__ == "__main__":
     main.main(parser.parser, logging, CoDec)

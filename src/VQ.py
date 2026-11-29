@@ -64,8 +64,25 @@ class CoDec(denoiser.CoDec):
         output_size = self.decode_write(y)
         return output_size
 
-    def quantize(self, img):
+    def quantize(self, img, fn=None):
+        if fn is None:
+            fn = self.args.encoded
+        return self.quantize_fn(img, fn)
+
+    def quantize_fn(self, img, fn):
+        '''Quantize img with a codebook of (at most) N_clusters blocks
+        of BSxBS pixels. The codebook is written in
+        {fn}_centroids.npz. If the size of img is not a multiple of
+        the block size, img is padded (replicating its borders) and
+        the original size is also stored in the codebook file.'''
         logging.debug(f"trace img = {img}")
+        logging.debug(f"trace fn = {fn}")
+        original_shape = img.shape
+        pad_y = (-img.shape[0]) % self.BS
+        pad_x = (-img.shape[1]) % self.BS
+        if pad_y or pad_x:
+            logging.info(f"Padding {img.shape} to a multiple of the block size ({self.BS})")
+            img = np.pad(img, ((0, pad_y), (0, pad_x), (0, 0)), mode="edge")
         blocks = []
         BL = self.BS * self.BS * img.shape[2]
         for y in range(0, img.shape[0], self.BS):
@@ -73,14 +90,18 @@ class CoDec(denoiser.CoDec):
                 blocks.append(np.reshape(img[y:y + self.BS,
                                              x:x + self.BS], BL))
         blocks = np.asarray(blocks).astype(int)
-        if(len(blocks) < self.N_clusters):
+        # The number of clusters is reduced only for this image (the
+        # next images, for example the subbands of a DWT or the frames
+        # of a video, can use N_clusters again).
+        N_clusters = self.N_clusters
+        if(len(blocks) < N_clusters):
             logging.warning('\033[91m' + "Warning: Must reduce number of clusters. Image not big enough | too much pixel reducction" + '\033[0m')
-            self.N_clusters = len(blocks)
+            N_clusters = len(blocks)
         #initial_centroids = np.ones(shape=(self.N_clusters, self.BS*self.BS*img.shape[2]))*255
         #for i in range(self.N_clusters): # Ojo, que quizás no se use
         #    initial_centroids[i] = np.round(initial_centroids[i]/self.N_clusters)
         #k_means = cluster.KMeans(init=initial_centroids, n_clusters=self.N_clusters, n_init=1)
-        k_means = cluster.KMeans(init="k-means++", n_clusters=self.N_clusters, n_init=1)
+        k_means = cluster.KMeans(init="k-means++", n_clusters=N_clusters, n_init=1)
         #k_means = cluster.KMeans(init=initial_centroids, n_init=1, n_clusters=self.N_clusters, random_state=0, algorithm="elkan")
         
         k_means.fit(blocks)
@@ -92,11 +113,11 @@ class CoDec(denoiser.CoDec):
             counter += 1
         argsort_centroids = np.argsort(centroids_energy)
         lut = np.empty_like(argsort_centroids, dtype=np.int16)
-        lut[argsort_centroids] = np.arange(self.N_clusters)
+        lut[argsort_centroids] = np.arange(N_clusters)
         labels = k_means.labels_
         labels = lut[labels]
         _centroids = np.empty_like(centroids)
-        for i in range(self.N_clusters):
+        for i in range(N_clusters):
             _centroids[lut[i]] = centroids[i]
         centroids = _centroids
         labels_shape = (img.shape[0]//self.BS,
@@ -108,20 +129,31 @@ class CoDec(denoiser.CoDec):
         centroids = centroids.reshape(centroids.shape[0], self.BS*self.BS, img.shape[2])#.astype(np.uint8)
         #compressed_centroids = self.compress(centroids)
         #self.encode_write_fn(compressed_centroids, self.output + "_centroids")
-        codebook_fn = f"{self.args.encoded}_centroids.npz"
-        np.savez_compressed(file=codebook_fn, a=centroids)
+        codebook_fn = f"{fn}_centroids.npz"
+        if img.shape != original_shape:
+            np.savez_compressed(file=codebook_fn, a=centroids, shape=np.array(original_shape[:2]))
+        else:
+            np.savez_compressed(file=codebook_fn, a=centroids)
         self.total_output_size += os.path.getsize(codebook_fn)
         return labels
         #return labels, centroids
 
     #def dequantize(self, labels, centroids):
-    def dequantize(self, labels):
+    def dequantize(self, labels, fn=None):
+        if fn is None:
+            fn = self.args.encoded
+        return self.dequantize_fn(labels, fn)
+
+    def dequantize_fn(self, labels, fn):
+        '''Inverse of quantize_fn().'''
         logging.debug(f"trace labels={labels}")
+        logging.debug(f"trace fn = {fn}")
         #compressed_centroids = self.decode_read_fn(self.input + "_centroids")
         #centroids = self.decompress(compressed_centroids)
-        codebook_fn = f"{self.args.encoded}_centroids.npz"
+        codebook_fn = f"{fn}_centroids.npz"
         self.total_input_size += os.path.getsize(codebook_fn)
-        centroids = np.load(file=codebook_fn)['a']
+        codebook = np.load(file=codebook_fn)
+        centroids = codebook['a']
         img_shape = (labels.shape[0]*self.BS, labels.shape[1]*self.BS, centroids.shape[2])
         _y = np.empty(shape=(labels.shape[0]*self.BS,
                              labels.shape[1]*self.BS,
@@ -135,6 +167,10 @@ class CoDec(denoiser.CoDec):
                                  x//self.BS]].reshape(self.BS,
                                                       self.BS,
                                                       centroids.shape[2])
+        if "shape" in codebook:
+            # Remove the padding.
+            height, width = codebook["shape"]
+            _y = _y[:height, :width]
         return _y
 
 if __name__ == "__main__":
