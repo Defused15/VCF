@@ -278,6 +278,30 @@ class Quantizers(III_TestCase):
         self.decode(*args)
         self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), [0])
 
+class ColorTransforms(III_TestCase):
+    '''-t selects the color transform of the spatial transforms
+    (before, YCoCg was always used). 2D-LBT is not tested because it
+    needs torch, that is not installed by requirements.txt.'''
+
+    TRANSFORMS = {"2D-DCT": ["-T", "2D-DCT"], "2D-DWT": ["-T", "2D-DWT", "-l", "3"],
+                  "2D-KLT": ["-T", "2D-KLT"], "2D-MDCT": ["-T", "2D-MDCT"],
+                  "no_spatial_transform": ["-T", "no_spatial_transform"]}
+    COLOR_TRANSFORMS = ["YCoCg", "YCrCb", "color-DCT", "no_color_transform"]
+
+    def test_color_transforms(self):
+        for name, T in self.TRANSFORMS.items():
+            decoded = {}
+            for t in self.COLOR_TRANSFORMS:
+                with self.subTest(T=name, t=t):
+                    shutil.rmtree(self.dir)
+                    os.mkdir(self.dir)
+                    write_sequence(self.orig, N_ORIGINALS)
+                    decoded[t] = self.check_sequence(T + ["-t", t, "-c", "PNG"], N=1, ext=".png", exact_T=name)[0]
+            # Each color transform gives a different reconstruction.
+            for t in self.COLOR_TRANSFORMS[1:]:
+                if t in decoded and "YCoCg" in decoded:
+                    self.assertFalse(np.array_equal(decoded[t], decoded["YCoCg"]), f"{name}: -t {t} gives the same result as -t YCoCg")
+
 class Behaviour(III_TestCase):
 
     def test_N_larger_than_the_sequence(self):

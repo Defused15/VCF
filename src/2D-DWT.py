@@ -16,8 +16,7 @@ import importlib
 from DWT2D.color_dyadic_DWT import analyze as space_analyze # pip install "DWT2D @ git+https://github.com/vicente-gonzalez-ruiz/DWT2D"
 from DWT2D.color_dyadic_DWT import synthesize as space_synthesize
 
-from color_transforms.YCoCg import from_RGB # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
-from color_transforms.YCoCg import to_RGB
+import color_transform_functions # from_RGB() and to_RGB() depend on -t
 
 default_levels = 5
 default_DWT = "db5"
@@ -33,6 +32,8 @@ parser.parser_decode.add_argument("-t", "--color_transform", type=parser.int_or_
 
 args = parser.parser.parse_known_args()[0]
 CT = importlib.import_module(args.color_transform)
+# Color transform selected with -t (before, YCoCg was always used).
+from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 
 class CoDec(CT.CoDec):
 

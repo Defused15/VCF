@@ -47,8 +47,7 @@ import cv2
 
 # Importar transformaciones de color
 # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
-from color_transforms.YCoCg import from_RGB  # type: ignore
-from color_transforms.YCoCg import to_RGB  # type: ignore
+import color_transform_functions # from_RGB() and to_RGB() depend on -t
 
 # Importar funciones DCT (Transformada Coseno Discreta) para el procesamiento de bloques
 # pip install "DCT2D @ git+https://github.com/vicente-gonzalez-ruiz/DCT2D"
@@ -72,6 +71,8 @@ parser.parser_decode.add_argument("-x", "--disable_subbands", action='store_true
 
 args = parser.parser.parse_known_args()[0]
 CT = importlib.import_module(args.color_transform)
+# Color transform selected with -t (before, YCoCg was always used).
+from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 
 class LBT_Autoencoder:
     """

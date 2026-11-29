@@ -7,6 +7,8 @@ import importlib
 with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
     f.write(__doc__)
 import parser
+# Identity color transform (used by the spatial transforms with -t no_color_transform).
+from color_transforms.RGB import from_RGB, to_RGB # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
 
 default_quantizer = "deadzone"
 
