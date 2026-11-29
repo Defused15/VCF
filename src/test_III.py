@@ -267,6 +267,25 @@ class Quantizers(III_TestCase):
                     y_ref = reference_2D(T[1], args, os.path.join(self.dir, f"original_{i:04d}.png"), ref_dir)
                     self.assertTrue(np.array_equal(decoded[i], y_ref), f"frame {i} differs from the 2D pipeline")
 
+    def test_2D_DWT_VQ_more_than_128_clusters(self):
+        '''The indexes of the high-frequency subbands of 2D-DWT (+128)
+        were always stored with 8 bits: with VQ and 129..255 clusters
+        they overflowed silently (RMSE 28.7 with -q 200 vs 17.0 with
+        -q 128). Now they are stored with 16 bits when needed.'''
+        rmse = {}
+        for q in (128, 200):
+            args = ["-T", "2D-DWT", "-l", "3", "-a", "VQ", "-q", str(q), "-c", "PNG"]
+            self.encode(*args, N=1)
+            self.decode(*args)
+            x = iio.imread(os.path.join(self.dir, "original_0000.png")).astype(float)
+            y = iio.imread(os.path.join(self.dir, "decoded_0000.png"))
+            rmse[q] = np.sqrt(np.mean((y - x) ** 2))
+            bits = {open(os.path.join(self.dir, f), "rb").read()[24] for f in os.listdir(self.dir)
+                    if re.match(r"^encoded_0000_(LH|HL|HH)_\d\.png$", f)}
+            # 8 bits are enough for 128 clusters; 200 clusters need 16.
+            self.assertEqual(16 in bits, q > 128, f"-q {q}: bit depths {bits}")
+        self.assertLess(rmse[200], rmse[128], rmse)
+
     def test_LloydMax_out_of_range(self):
         '''2D-DWT + LloydMax with -m/-n smaller than the range of the
         LL subband (the 2D-DWT notebook example) used to fail with

@@ -81,6 +81,8 @@ class CoDec(EIC.CoDec):
     def compress_fn(self, img, fn):
         compressed_img = io.BytesIO()
         flat_img = img.flatten().astype(np.int32)
+        if flat_img.size and (flat_img.min() < 0 or flat_img.max() > 255):
+            raise ValueError(f"CBAAC only codes 8-bit symbols (range [0, 255]), but the input has range [{flat_img.min()}, {flat_img.max()}]")
         
         shape = np.array(img.shape, dtype=np.uint32)
         num_dims = np.array([len(img.shape)], dtype=np.uint32)
