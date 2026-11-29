@@ -186,6 +186,48 @@ class Sequences(III_TestCase):
             tiff = iio.imread(os.path.join(self.dir, "tiff", f"decoded_{i:04d}.png"))
             self.assertTrue(np.array_equal(png[i], tiff), f"frame {i}")
 
+    def test_Huffman(self):
+        '''Huffman wrote the tree in /tmp/encoded_huffman_tree.pkl.gz,
+        shared by all the subbands (2D-DWT failed when decoding) and
+        frames (2D-DCT: frame 0 decoded with the tree of frame 1, RMSE
+        103). Now the tree is in the code-stream. Huffman is lossless:
+        the reconstruction is the one of TIFF.'''
+        for T in (["-T", "2D-DCT"], ["-T", "2D-DWT", "-l", "3"]):
+            with self.subTest(T=T):
+                shutil.rmtree(self.dir)
+                os.mkdir(self.dir)
+                write_sequence(self.orig, N_ORIGINALS)
+                huf = self.check_sequence(T + ["-c", "Huffman"], N=2, ext=".huf", exact_T=T[1])
+                self.enc = os.path.join(self.dir, "tiff", "encoded")
+                self.dec = os.path.join(self.dir, "tiff", "decoded.png")
+                os.mkdir(os.path.dirname(self.enc))
+                self.encode(*T, "-c", "TIFF", N=2)
+                self.decode(*T, "-c", "TIFF")
+                for i in range(2):
+                    tiff = iio.imread(os.path.join(self.dir, "tiff", f"decoded_{i:04d}.png"))
+                    self.assertTrue(np.array_equal(huf[i], tiff), f"frame {i}")
+                self.enc = os.path.join(self.dir, "encoded")
+                self.dec = os.path.join(self.dir, "decoded.png")
+
+    def test_CBAHC(self):
+        '''CBAHC wrote its metadata in /tmp/encoded_adaptive_huffman_tree.pkl.gz,
+        shared by all the subbands and frames (2D-DWT failed when
+        decoding: "Truncated bitstream"). CBAHC is lossless and slow:
+        2 frames of 64x64 pixels, compared with TIFF.'''
+        small = os.path.join(self.dir, "small")
+        for i in range(2):
+            iio.imwrite(f"{small}_{i:04d}.png", iio.imread(f"{self.orig}_{i:04d}.png")[100:164, 100:164])
+        T = ["-T", "2D-DWT", "-l", "2"]
+        decoded = {}
+        for c in ("CBAHC", "TIFF"):
+            enc = os.path.join(self.dir, f"enc_{c}")
+            dec = os.path.join(self.dir, f"dec_{c}.png")
+            III("encode", "-o", small, "-e", enc, *T, "-c", c)
+            III("decode", "-e", enc, "-d", dec, *T, "-c", c)
+            decoded[c] = [iio.imread(os.path.join(self.dir, f"dec_{c}_{i:04d}.png")) for i in range(2)]
+        for i in range(2):
+            self.assertTrue(np.array_equal(decoded["CBAHC"][i], decoded["TIFF"][i]), f"frame {i}")
+
     def test_README_2D_DWT_color_VQ_PNG(self):
         '''The original README example (K-means is random, so the
         reconstruction is not compared bit by bit).'''
@@ -487,6 +529,8 @@ class Compatibility(unittest.TestCase):
         ("LloydMax.py", ["-q", "64", "-c", "PNM"], ["-q", "64", "-c", "PNM"], True),
         ("VQ.py", [], [], False),
         ("VQ.py", [], ["-f", "gaussian_blur", "-s", "5"], False),
+        ("Huffman.py", [], [], True),
+        ("deadzone.py", ["-c", "Huffman"], ["-c", "Huffman"], True),
         # Notebooks that use VQ or LloydMax after a transform.
         ("2D-DCT.py", ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], True),
         ("2D-DCT.py", ["-a", "VQ"], ["-a", "VQ"], False),

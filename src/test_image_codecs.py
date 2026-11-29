@@ -1,6 +1,6 @@
-'''Unit tests of PNG.py (16-bit color images), color-VQ.py
-(quantize_fn/dequantize_fn) and of the import of the decoding filter
-in the quantizers. Run from src/:
+'''Unit tests of PNG.py (16-bit color images), Huffman.py and
+CBAHC.py (self-contained code-streams), color-VQ.py (quantize_fn/dequantize_fn)
+and of the import of the decoding filter in the quantizers. Run from src/:
 
     python test_image_codecs.py
 '''
@@ -24,6 +24,8 @@ sys.argv = ["test", "encode", "-c", "PNG"]
 import parser as vcf_parser
 PNG = importlib.import_module("PNG")
 color_VQ = importlib.import_module("color-VQ")
+Huffman = importlib.import_module("Huffman")
+CBAHC = importlib.import_module("CBAHC")
 args = vcf_parser.parser.parse_known_args()[0]
 sys.argv = _argv
 logging.disable(logging.CRITICAL)
@@ -73,6 +75,68 @@ class PNG_16_bits(unittest.TestCase):
                 data, y = self.roundtrip(img)
                 self.assertEqual(data, expected.getvalue())
                 self.assertTrue(np.array_equal(y, img))
+
+class Huffman_codestream(unittest.TestCase):
+    '''The shape, the type and the Huffman tree are in the code-stream
+    (before, in /tmp/encoded_huffman_tree.pkl.gz, shared by all the
+    images coded in the same process).'''
+
+    def setUp(self):
+        self.codec = Huffman.CoDec(args)
+
+    def roundtrip(self, img):
+        y = self.codec.decompress(self.codec.compress(img).getvalue())
+        self.assertEqual(y.dtype, img.dtype)
+        self.assertTrue(np.array_equal(y, img))
+
+    def test_images(self):
+        for img in (rng.integers(0, 256, size=(20, 30, 3), dtype=np.uint8),
+                    rng.integers(0, 65536, size=(10, 10, 3), dtype=np.uint16),
+                    np.array([[1, 2]], dtype=np.uint8)):
+            with self.subTest(shape=img.shape, dtype=img.dtype):
+                self.roundtrip(img)
+
+    def test_only_one_symbol(self):
+        self.roundtrip(np.zeros((7, 5), dtype=np.uint8))
+        self.roundtrip(np.full((3, 4), 9, dtype=np.uint16))
+
+    def test_several_images_in_the_same_process(self):
+        a = rng.integers(0, 4, size=(16, 16), dtype=np.uint8)
+        b = rng.integers(100, 300, size=(8, 8, 3)).astype(np.uint16)
+        ca = self.codec.compress(a).getvalue()
+        cb = self.codec.compress(b).getvalue()
+        self.assertTrue(np.array_equal(self.codec.decompress(ca), a))
+        self.assertTrue(np.array_equal(self.codec.decompress(cb), b))
+
+class CBAHC_codestream(unittest.TestCase):
+    '''The shape, the order and the number of bits are in the
+    code-stream (before, in /tmp/encoded_adaptive_huffman_tree.pkl.gz).
+    CBAHC is slow: small images.'''
+
+    def setUp(self):
+        self.codec = CBAHC.CoDec(args)
+
+    def test_images(self):
+        for order in (0, 1):
+            for img in (rng.integers(0, 256, size=(6, 7, 3), dtype=np.uint8),
+                        np.zeros((5, 4), dtype=np.uint8),
+                        rng.integers(0, 256, size=(9, 8)).astype(np.uint16)):
+                with self.subTest(order=order, shape=img.shape):
+                    self.codec.order = order
+                    y = self.codec.decompress(self.codec.compress(img).getvalue())
+                    self.assertTrue(np.array_equal(y, img))
+
+    def test_several_images_in_the_same_process(self):
+        a = rng.integers(0, 4, size=(16, 16), dtype=np.uint8)
+        b = rng.integers(0, 256, size=(5, 6, 3), dtype=np.uint8)
+        ca = self.codec.compress(a).getvalue()
+        cb = self.codec.compress(b).getvalue()
+        self.assertTrue(np.array_equal(self.codec.decompress(ca), a))
+        self.assertTrue(np.array_equal(self.codec.decompress(cb), b))
+
+    def test_more_than_8_bits_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "8-bit"):
+            self.codec.compress(np.array([[0, 256]], dtype=np.uint16))
 
 class Color_VQ_fn(unittest.TestCase):
 
