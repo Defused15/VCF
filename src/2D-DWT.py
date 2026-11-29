@@ -162,6 +162,24 @@ class CoDec(CT.CoDec):
             resolution_index -= 1
         return decom_y
 
+    def to_unsigned(self, subband, dtype, fn):
+        '''Converts the (shifted) indexes of a subband to the smallest
+        unsigned type, starting at <dtype>, that can represent them.
+        Before, the high-frequency subbands were always converted to
+        uint8, and indexes larger than 255 (for example, VQ with more
+        than 128 clusters) overflowed silently. The decoder reads any
+        unsigned type. Values out of [0, 65535] are saturated (with a
+        warning).'''
+        min_val, max_val = np.min(subband), np.max(subband)
+        if dtype == np.uint8 and min_val >= 0 and max_val <= 255:
+            return subband.astype(np.uint8)
+        if min_val < 0 or max_val > 65535:
+            logging.warning(f"{fn}: indexes out of [0, 65535] (range [{min_val}, {max_val}]), saturated")
+            subband = np.clip(subband, 0, 65535)
+        elif dtype == np.uint8:
+            logging.info(f"{fn}: indexes out of [0, 255] (range [{min_val}, {max_val}]), using 16 bits")
+        return subband.astype(np.uint16)
+
     def write_decom_fn(self, decom, fn):
         logging.debug("trace")
         logging.debug(f"decom = {decom}")
@@ -174,7 +192,7 @@ class CoDec(CT.CoDec):
         #print(np.max(LL), np.min(LL))
         #LL = self.compress(LL.astype(np.uint8))
         LL += 128
-        LL = self.compress(LL.astype(np.uint16))
+        LL = self.compress(self.to_unsigned(LL, np.uint16, fn_subband))
         #LL = self.compress(LL.astype(np.int16))
         output_size = self.encode_write_fn(LL, fn_subband)
         resolution_index = self.levels
@@ -189,7 +207,7 @@ class CoDec(CT.CoDec):
                 #SP = io.BytesIO(spatial_resolution[subband_index])
                 subband = spatial_resolution[subband_index]
                 subband += 128
-                SP = self.compress(subband.astype(np.uint8))
+                SP = self.compress(self.to_unsigned(subband, np.uint8, fn_subband))
                 #SP = self.compress_fn(spatial_resolution[subband_index].astype(np.uint8), fn)
                 #SP = self.compress(spatial_resolution[subband_index].astype(np.uint16))
                 #SP = self.compress(spatial_resolution[subband_index].astype(np.int16))
