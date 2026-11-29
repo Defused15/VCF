@@ -154,6 +154,17 @@ class _ContextModel:
         d[sym] += 1
 
 
+def _header(shape, order: int, nbits: int) -> bytes:
+    return (np.array([len(shape), *shape, order], dtype=np.uint32).tobytes()
+            + np.array([nbits], dtype=np.uint64).tobytes())
+
+def _read_header(f):
+    num_dims = int(np.frombuffer(f.read(4), dtype=np.uint32)[0])
+    shape = tuple(int(x) for x in np.frombuffer(f.read(4 * num_dims), dtype=np.uint32))
+    order = int(np.frombuffer(f.read(4), dtype=np.uint32)[0])
+    nbits = int(np.frombuffer(f.read(8), dtype=np.uint64)[0])
+    return shape, order, nbits
+
 class CoDec(EIC.CoDec):
 
     def __init__(self, args):
@@ -168,10 +179,11 @@ class CoDec(EIC.CoDec):
 
     def compress_fn(self, img, fn):
         logging.debug(f"trace img.shape={img.shape}, dtype={img.dtype}")
-        tree_fn = f"{fn}_adaptive_huffman_tree.pkl.gz"
         compressed_img = io.BytesIO()
 
-        # Aplanar imagen a bytes
+        # Aplanar imagen a bytes (el alfabeto es de 8 bits)
+        if img.size and (np.min(img) < 0 or np.max(img) > 255):
+            raise ValueError(f"CBAHC only codes 8-bit symbols (range [0, 255]), but the input has range [{np.min(img)}, {np.max(img)}]")
         flattened = img.flatten().astype(np.uint8).tolist()
 
         # Creamos el modelo adaptativo
@@ -200,23 +212,15 @@ class CoDec(EIC.CoDec):
                 ctx_list.pop(0)
                 ctx_list.append(int(s))
 
-        # Escribimos los bits como bytes en el archivo comprimido
+        # Code-stream: <cabecera> <bits>, con cabecera = número de
+        # dimensiones (uint32), dimensiones (uint32), orden (uint32) y
+        # número exacto de bits (uint64). Antes, la cabecera se guardaba
+        # en {fn}_adaptive_huffman_tree.pkl.gz, pero las transformadas
+        # espaciales llaman a compress() sin fn, por lo que todas las
+        # subbandas (2D-DWT) y frames (III) compartían el mismo fichero.
+        compressed_img.write(_header(img.shape, self.order, len(out_bits)))
         compressed_img.write(out_bits.tobytes())
-
-        # Guardamos los metadatos: dimensiones, orden y número exacto de bits
-        logging.debug(f"Saving {tree_fn}")
-        with gzip.open(tree_fn, 'wb') as f:
-            np.save(f, img.shape)  # Dimensiones de la imagen original
-            pickle.dump(
-                {
-                    "order": self.order,
-                    "nbits": len(out_bits)
-                },
-                f
-            )
-
-        tree_length = os.path.getsize(tree_fn)
-        logging.info(f"Length of the file \"{tree_fn}\" (metadata) = {tree_length} bytes")
+        logging.info(f"Encoded {len(flattened)} symbols in {len(out_bits)} bits")
 
         return compressed_img
 
@@ -224,16 +228,10 @@ class CoDec(EIC.CoDec):
         return self.compress_fn(img, fn)
 
     def decompress_fn(self, compressed_img, fn):
-        tree_fn = f"{fn}_adaptive_huffman_tree.pkl.gz"
         compressed_img = io.BytesIO(compressed_img)
 
-        # Cargar metadatos
-        with gzip.open(tree_fn, 'rb') as f:
-            shape = np.load(f)
-            tree = pickle.load(f)
-
-        order = int(tree["order"])
-        nbits = int(tree["nbits"])
+        # Cargar la cabecera (ver compress_fn())
+        shape, order, nbits = _read_header(compressed_img)
 
         # Cargar y recortar padding
         bits = bitarray(endian="big")

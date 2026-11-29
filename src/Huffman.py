@@ -24,9 +24,14 @@ class CoDec(EIC.CoDec):
         super().__init__(args)
         self.file_extension = ".huf"
 
+    # Code-stream: <header length (uint32)> <header> <Huffman codes>,
+    # where header = gzip(pickle((shape, dtype, Huffman tree))). Before,
+    # the shape and the tree were written in {fn}_huffman_tree.pkl.gz,
+    # but the spatial transforms call compress() without fn, so all the
+    # subbands (2D-DWT) and frames (III) shared /tmp/encoded_huffman_tree.pkl.gz.
+
     def compress_fn(self, img, fn):
         logging.debug(f"trace img={img}")
-        tree_fn = f"{fn}_huffman_tree.pkl.gz"
         compressed_img = io.BytesIO()
 
         # Flatten the array and convert to a list
@@ -34,24 +39,22 @@ class CoDec(EIC.CoDec):
 
         # Build Huffman Tree and generate the Huffman codes
         root = huffman_coding.build_huffman_tree(flattened_img)
-        codes = huffman_coding.generate_huffman_codes(root)
+        if root.left is None and root.right is None:
+            # Only one symbol: one bit per symbol.
+            codes = {root.value: "0"}
+        else:
+            codes = huffman_coding.generate_huffman_codes(root, "", {})
         huffman_coding.print_huffman_tree(root)
 
         # Encode the flattened array
         encoded_img = huffman_coding.encode_data(flattened_img, codes)
 
-        # Write encoded image and original shape to compressed_img
+        # Shape, type and Huffman tree (compressed), and the codes.
+        header = gzip.compress(pickle.dumps((tuple(img.shape), str(img.dtype), root)), mtime=0)
+        compressed_img.write(np.uint32(len(header)).tobytes())
+        compressed_img.write(header)
         compressed_img.write(encoded_img.tobytes())  # Save encoded data as bytes
-
-        # Compress and save shape and the Huffman Tree
-        logging.debug(f"Saving {tree_fn}")
-        with gzip.open(tree_fn, 'wb') as f:
-            np.save(f, img.shape)
-            pickle.dump(root, f)  # `gzip.open` compresses the pickle data
-
-        tree_length = os.path.getsize(tree_fn)
-        logging.info(f"Length of the file \"{tree_fn}\" (Huffman tree + image shape) = {tree_length} bytes")
-        #self.total_output_size += tree_length
+        logging.info(f"Huffman header (tree + image shape) = {len(header)} bytes, codes = {(len(encoded_img) + 7)//8} bytes")
 
         return compressed_img
 
@@ -60,13 +63,11 @@ class CoDec(EIC.CoDec):
     
     def decompress_fn(self, compressed_img, fn):
         logging.debug(f"trace compressed_img={compressed_img[:10]}")
-        tree_fn = f"{fn}_huffman_tree.pkl.gz"
         compressed_img = io.BytesIO(compressed_img)
         
-        # Load the shape and the Huffman Tree from the compressed file
-        with gzip.open(tree_fn, 'rb') as f:
-            shape = np.load(f)
-            root = pickle.load(f)
+        # Load the shape, the type and the Huffman Tree
+        header_length = int(np.frombuffer(compressed_img.read(4), dtype=np.uint32)[0])
+        shape, dtype, root = pickle.loads(gzip.decompress(compressed_img.read(header_length)))
     
         huffman_coding.print_huffman_tree(root)
         # Read encoded image data as binary
@@ -74,13 +75,18 @@ class CoDec(EIC.CoDec):
         encoded_data.frombytes(compressed_img.read())
     
         # Decode the image
-        decoded_data = huffman_coding.decode_data(encoded_data, root)
-        if math.prod(shape) < len(decoded_data):
-            decoded_data = decoded_data[:math.prod(shape) - len(decoded_data)] # Sometimes, when the alphabet size is small, some extra symbols are decoded :-/
-
+        N = math.prod(shape)
+        if root.left is None and root.right is None:
+            decoded_data = [root.value] * N
+        else:
+            decoded_data = huffman_coding.decode_data(encoded_data, root)
+            # The last byte is padded with zeros, that can be decoded as extra symbols.
+            decoded_data = decoded_data[:N]
+        if len(decoded_data) != N:
+            raise ValueError(f"Corrupt Huffman code-stream: {len(decoded_data)} symbols decoded, {N} expected")
 
         # Reshape decoded data to original shape
-        img = np.array(decoded_data).reshape(shape).astype(np.uint8)
+        img = np.array(decoded_data, dtype=dtype).reshape(shape)
         return img
 
     def decompress(self, compressed_img, fn="/tmp/encoded"):
