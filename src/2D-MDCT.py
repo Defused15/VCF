@@ -24,7 +24,7 @@ from PIL import Image
 from DCT2D.block_DCT import analyze_image as space_analyze
 from DCT2D.block_DCT import synthesize_image as space_synthesize
 from DCT2D.block_DCT import get_subbands, get_blocks
-from color_transforms.YCoCg import from_RGB, to_RGB
+import color_transform_functions # from_RGB() and to_RGB() depend on -t
 from information_theory import distortion
 import main
 
@@ -73,6 +73,8 @@ local_parser.parser_decode.add_argument("-x", "--disable_subbands", action='stor
 
 args = local_parser.parser.parse_known_args()[0]
 CT = importlib.import_module(args.color_transform)
+# Color transform selected with -t (before, YCoCg was always used).
+from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 
 # =============================================================================
 # MLT/MDCT Implementation (Malvar's Lapped Transform)

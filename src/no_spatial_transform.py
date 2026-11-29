@@ -8,8 +8,7 @@ import main
 import parser
 import importlib
 import struct
-from color_transforms.YCoCg import from_RGB # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
-from color_transforms.YCoCg import to_RGB
+import color_transform_functions # from_RGB() and to_RGB() depend on -t
 
 with open("/tmp/description.txt", 'w') as f:
     f.write(__doc__)
@@ -22,6 +21,8 @@ parser.parser_decode.add_argument("-t", "--color_transform", type=parser.int_or_
 
 args = parser.parser.parse_known_args()[0]
 CT = importlib.import_module(args.color_transform)
+# Color transform selected with -t (before, YCoCg was always used).
+from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 
 class CoDec(CT.CoDec):
 
