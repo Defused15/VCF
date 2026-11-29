@@ -340,7 +340,7 @@ class CoDec(CT.CoDec):
         #
         #decom_k = self.quantize_DCT(decom_img)
         #print("----------------->", self.QSS)
-        decom_k = self.quantize_decom(decom_img)
+        decom_k = self.quantize_decom(decom_img, out_fn)
 
         #
         # Make the quantization indexes positive.
@@ -407,7 +407,7 @@ class CoDec(CT.CoDec):
         #
         #decom_k[0:subband_y_size, 0:subband_x_size, 0] += 128
         #decom_y = self.dequantize_DCT(decom_k)
-        decom_y = self.dequantize_decom(decom_k)
+        decom_y = self.dequantize_decom(decom_k, in_fn)
         
         #print(decom_y, decom_y.shape)
         if args.disable_subbands:
@@ -470,14 +470,16 @@ class CoDec(CT.CoDec):
     def decode(self, in_fn="/tmp/encoded", out_fn="/tmp/decoded.png"):
         return self.decode_fn(in_fn, out_fn)
 
-    def quantize_decom(self, decom):
+    def quantize_decom(self, decom, fn="/tmp/encoded"):
+        '''Quantize the coefficients. fn is the prefix of the files
+        used by the quantizer (for example, the codebook).'''
         logging.debug("trace")
-        decom_k = self.quantize(decom)
+        decom_k = self.quantize_fn(decom, fn)
         return decom_k
 
-    def dequantize_decom(self, decom_k):
+    def dequantize_decom(self, decom_k, fn="/tmp/encoded"):
         logging.debug("trace")
-        decom_y = self.dequantize(decom_k)
+        decom_y = self.dequantize_fn(decom_k, fn)
         return decom_y
     
     def perceptual_quantize_decom(self, decom):

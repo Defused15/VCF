@@ -187,6 +187,84 @@ class Sequences(III_TestCase):
             rmse = np.sqrt(np.mean((decoded[i] - x) ** 2))
             self.assertLess(rmse, 30, f"frame {i}: RMSE={rmse}")
 
+class Quantizers(III_TestCase):
+    '''The quantizers that store side information (the codebook of
+    VQ and color-VQ, the centroids and parameters of LloydMax) must
+    use different files for each frame (and subband): before, the
+    frames shared {encoded}_centroids.npz and were decoded with the
+    codebook of the last frame.'''
+
+    TRANSFORMS = [
+        ["-T", "2D-DCT"],
+        ["-T", "2D-KLT"],
+        ["-T", "2D-MDCT"],
+        ["-T", "2D-DWT", "-l", "3"],
+        ["-T", "no_spatial_transform"],
+    ]
+    QUANTIZERS = {
+        "VQ": ["-a", "VQ"],
+        "color-VQ": ["-a", "color-VQ", "-q", "16"],
+        "LloydMax": ["-a", "LloydMax", "-q", "16", "-m", "-2048", "-n", "2047"],
+    }
+    # Side information files of each quantizer.
+    SIDE_INFO = {"VQ": r"_centroids\.npz", "color-VQ": r"_centroids\.npz",
+                 "LloydMax": r"_(?:centroids_\d\.gz|params\.txt)"}
+
+    def check(self, T, q, N=2):
+        # Each subtest starts with an empty directory.
+        shutil.rmtree(self.dir)
+        os.mkdir(self.dir)
+        args = T + self.QUANTIZERS[q] + ["-c", "PNG"]
+        decoded = self.check_sequence(args, N=N, ext=".png")
+        side = re.compile(rf"^encoded_(\d{{4}})(?:_.*)?{self.SIDE_INFO[q]}$")
+        per_frame = [[f for f in os.listdir(self.dir) if side.match(f) and side.match(f).group(1) == f"{i:04d}"] for i in range(N)]
+        for i in range(N):
+            self.assertTrue(per_frame[i], f"frame {i} has no side information files")
+            # Same files (with another frame number) for every frame.
+            self.assertEqual(sorted(f[12:] for f in per_frame[i]), sorted(f[12:] for f in per_frame[0]))
+        shared = [f for f in os.listdir(self.dir) if re.match(rf"^encoded{self.SIDE_INFO[q]}$", f)]
+        self.assertEqual(shared, [], "side information shared by all the frames")
+        ref = video_frames(VIDEO, N)
+        rmse = [np.sqrt(np.mean((decoded[i].astype(float) - ref[i]) ** 2)) for i in range(N)]
+        # With a shared codebook only the last frame was right (RMSE
+        # 79 vs 30 with 2D-DCT + VQ).
+        self.assertLess(max(rmse), 1.5 * min(rmse) + 1, f"RMSE={rmse}")
+        return decoded
+
+    def test_VQ(self):
+        for T in self.TRANSFORMS:
+            with self.subTest(T=T):
+                self.check(T, "VQ")
+
+    def test_color_VQ(self):
+        for T in self.TRANSFORMS:
+            with self.subTest(T=T):
+                self.check(T, "color-VQ")
+
+    def test_LloydMax(self):
+        for T in self.TRANSFORMS:
+            with self.subTest(T=T):
+                decoded = self.check(T, "LloydMax")
+                # LloydMax is deterministic: each frame is decoded as
+                # the 2D pipeline decodes it alone.
+                for i in range(len(decoded)):
+                    ref_dir = os.path.join(self.dir, f"ref_{i}")
+                    os.mkdir(ref_dir)
+                    args = T[2:] + self.QUANTIZERS["LloydMax"] + ["-c", "PNG"]
+                    y_ref = reference_2D(T[1], args, os.path.join(self.dir, f"original_{i:04d}.png"), ref_dir)
+                    self.assertTrue(np.array_equal(decoded[i], y_ref), f"frame {i} differs from the 2D pipeline")
+
+    def test_LloydMax_out_of_range(self):
+        '''2D-DWT + LloydMax with -m/-n smaller than the range of the
+        LL subband (the 2D-DWT notebook example) used to fail with
+        IndexError when decoding. Now the samples are saturated and a
+        warning is shown.'''
+        args = ["-T", "2D-DWT", "-l", "3", "-a", "LloydMax", "-q", "64", "-m", "-256", "-n", "255"]
+        p = self.encode(*args, N=1)
+        self.assertIn("saturated", p.stderr)
+        self.decode(*args)
+        self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), [0])
+
 class Behaviour(III_TestCase):
 
     def test_N_larger_than_video(self):
@@ -258,18 +336,19 @@ class Behaviour(III_TestCase):
         self.assertIn("does not exist", p.stderr)
 
     def test_transform_without_encode_fn_is_an_error(self):
-        p = self.encode("-T", "no_spatial_transform", N=1, check=False)
+        p = self.encode("-T", "YCoCg", N=1, check=False)
         self.assertEqual(p.returncode, 1)
         self.assertIn("does not implement encode_fn", p.stderr)
 
     def test_2D_codec_error_is_reported(self):
-        '''2D-DWT + LloydMax fails inside the image codecs (also with a
-        single image) when decoding. III must report it.'''
-        lloyd = ["-T", "2D-DWT", "-l", 3, "-a", "LloydMax", "-q", 64, "-m", -256, "-n", 255]
-        self.encode(*lloyd, N=1)
-        p = self.decode(*lloyd, check=False)
+        '''An error inside the image codecs (here, the codebook of a
+        frame has been deleted) must be reported by III.'''
+        vq = ["-T", "2D-DCT", "-a", "VQ", "-c", "PNG"]
+        self.encode(*vq, N=2)
+        os.remove(os.path.join(self.dir, "encoded_0001_centroids.npz"))
+        p = self.decode(*vq, check=False)
         self.assertEqual(p.returncode, 1)
-        self.assertIn("Error decoding frame 0 with 2D-DWT", p.stderr)
+        self.assertIn("Error decoding frame 1 with 2D-DCT", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
 class DefaultPaths(unittest.TestCase):
@@ -291,6 +370,8 @@ class Compatibility(unittest.TestCase):
     and with the src/ of git HEAD) give the same results.'''
 
     # (encode args, decode args, deterministic?) as in the notebooks.
+    # "fixed" = it did not work in the reference version (only the
+    # local version is run).
     IMAGE_EXAMPLES = [
         ("PNG.py", [], [], True),
         ("TIFF.py", [], [], True),
@@ -311,6 +392,20 @@ class Compatibility(unittest.TestCase):
         ("LloydMax.py", ["-q", "64", "-c", "PNM"], ["-q", "64", "-c", "PNM"], True),
         ("VQ.py", [], [], False),
         ("VQ.py", [], ["-f", "gaussian_blur", "-s", "5"], False),
+        # Notebooks that use VQ or LloydMax after a transform.
+        ("2D-DCT.py", ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], True),
+        ("2D-DCT.py", ["-a", "VQ"], ["-a", "VQ"], False),
+        ("2D-MDCT.py", [], [], True),
+        ("2D-MDCT.py", ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], ["-a", "LloydMax", "-m", "-2048", "-n", "2047"], True),
+        ("YCoCg.py", ["-a", "VQ", "-q", "32"], ["-a", "VQ", "-q", "32", "-f", "gaussian_blur", "-s", "5"], False),
+        ("YCoCg.py", ["-a", "LloydMax", "-q", "32", "-m", "-128", "-n", "127"], ["-a", "LloydMax", "-q", "32", "-m", "-128", "-n", "127"], True),
+        ("YCrCb.py", ["-a", "VQ", "-c", "Huffman"], ["-a", "VQ", "-c", "Huffman"], False),
+        ("YCrCb.py", ["-a", "LloydMax"], ["-a", "LloydMax"], True),
+        ("no_color_transform.py", ["-a", "VQ", "-q", "32"], ["-a", "VQ", "-q", "32"], False),
+        ("no_color_transform.py", ["-a", "LloydMax", "-q", "32"], ["-a", "LloydMax", "-q", "32"], True),
+        ("color-DCT.py", ["-a", "VQ", "-b", "8", "-q", "32"], ["-a", "VQ", "-b", "8", "-q", "32", "-f", "gaussian_blur", "-s", "5"], False),
+        # Failed (IndexError) before LloydMax saturated the samples out of [-m, -n].
+        ("color-DCT.py", ["-a", "LloydMax", "-q", "16", "-m", "0", "-n", "511"], ["-a", "LloydMax", "-q", "16", "-m", "0", "-n", "511"], "fixed"),
     ]
 
     @classmethod
@@ -349,6 +444,8 @@ class Compatibility(unittest.TestCase):
         for script, enc_args, dec_args, deterministic in self.IMAGE_EXAMPLES:
             with self.subTest(script=script, args=enc_args):
                 y_new = self.run_example(SRC, script, enc_args, dec_args)
+                if deterministic == "fixed":
+                    continue
                 y_head = self.run_example(self.head_src, script, enc_args, dec_args)
                 self.assertEqual(y_new.shape, y_head.shape)
                 if deterministic:

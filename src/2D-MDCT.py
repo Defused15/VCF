@@ -33,16 +33,10 @@ os.makedirs("/tmp", exist_ok=True)
 with open("/tmp/description.txt", 'w') as f:
     f.write(__doc__)
 
-# Load local parser safely
-import importlib.util
-import sys
-parser_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parser.py")
-spec = importlib.util.spec_from_file_location("local_parser", parser_path)
-local_parser = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(local_parser)
-
-# Inject local parser into sys.modules for other modules
-sys.modules['parser'] = local_parser
+# Use the parser shared by all the VCF modules (a private copy of
+# parser.py would hide the arguments of the other modules, for example
+# the quantizer ones, from the codecs that import 2D-MDCT, such as III).
+import parser as local_parser
 
 # Default settings
 default_block_size = 8
@@ -558,7 +552,7 @@ class CoDec(CT.CoDec):
         logging.info(f"Before quantization: min={np.min(decom_img):.2f}, max={np.max(decom_img):.2f}, mean={np.mean(decom_img):.2f}, std={np.std(decom_img):.2f}")
 
         # Quantization and compression
-        decom_k = self.quantize_decom(decom_img)
+        decom_k = self.quantize_decom(decom_img, out_fn)
 
         # DEBUG: Print quantization output
         logging.info(f"After quantization: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
@@ -616,7 +610,7 @@ class CoDec(CT.CoDec):
         # DEBUG: Print after decompression
         logging.info(f"After decompression: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
 
-        decom_y = self.dequantize_decom(decom_k)
+        decom_y = self.dequantize_decom(decom_k, in_fn)
 
         # Reconstruct blocks from subbands
         if self.args.disable_subbands:
@@ -668,9 +662,11 @@ class CoDec(CT.CoDec):
     def decode(self, in_fn="/tmp/encoded", out_fn="/tmp/decoded.png"):
         return self.decode_fn(in_fn, out_fn)
 
-    def quantize_decom(self, decom):
+    def quantize_decom(self, decom, fn="/tmp/encoded"):
+        '''Quantize the coefficients. fn is the prefix of the files
+        used by the quantizer (for example, the codebook).'''
         logging.debug("trace")
-        result = self.quantize(decom)
+        result = self.quantize_fn(decom, fn)
         # DEBUG: Check quantization output
         logging.info(f"quantize_decom output: min={np.min(result):.2f}, max={np.max(result):.2f}, dtype={result.dtype}")
         if self.args.quantizer == "LloydMax":
@@ -679,9 +675,9 @@ class CoDec(CT.CoDec):
             logging.info(f"Unique quantized values: {len(unique_vals)} values in range [{np.min(unique_vals)}, {np.max(unique_vals)}]")
         return result
 
-    def dequantize_decom(self, decom_k):
+    def dequantize_decom(self, decom_k, fn="/tmp/encoded"):
         logging.debug("trace")
-        return self.dequantize(decom_k)
+        return self.dequantize_fn(decom_k, fn)
 
 if __name__ == "__main__":
     main.main(local_parser.parser, logging, CoDec)
