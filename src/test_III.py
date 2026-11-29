@@ -3,10 +3,12 @@
     python test_III.py                # A, B, C and error handling
     python test_III.py --compat       # also D (compatibility with git HEAD)
     python test_III.py --compat --ref <commit>  # ... with another version
-    python test_III.py --video <fn>   # use another input video
+    python test_III.py --video <fn>   # use another video to generate the images
 
-Most tests work in temporary directories (using -e and -d), except
-DefaultPaths, which checks the default /tmp/encoded_NNNN.png and
+III encodes a sequence of PNG images (original_NNNN.png). The tests
+extract them from the first frames of a video. Most tests work in
+temporary directories (using -o, -e and -d), except DefaultPaths,
+which checks the default /tmp/encoded_NNNN.tif and
 /tmp/decoded_NNNN.png files, and the --compat tests, which, as the
 notebooks do, use /tmp/original.png, /tmp/encoded* and /tmp/decoded.png.
 '''
@@ -81,33 +83,43 @@ def reference_2D(T, codec_args, img_fn, workdir):
     run(script, SRC, "decode", T, enc, dec, *codec_args, cwd=workdir)
     return iio.imread(dec)
 
+N_ORIGINALS = 5  # Images of the input sequence of each test
+
+def write_sequence(prefix, N, first=0):
+    '''Writes the first N frames of VIDEO as <prefix>_NNNN.png.'''
+    for i, img in enumerate(video_frames(VIDEO, N)):
+        iio.imwrite(f"{prefix}_{first + i:04d}.png", img)
+
 class III_TestCase(unittest.TestCase):
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="test_III_")
+        self.orig = os.path.join(self.dir, "original")
         self.enc = os.path.join(self.dir, "encoded")
         self.dec = os.path.join(self.dir, "decoded.png")
+        write_sequence(self.orig, N_ORIGINALS)
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def encode(self, *args, N=4, check=True):
-        return III("encode", "-o", VIDEO, "-e", self.enc, "-N", N, *args, check=check)
+        N = [] if N is None else ["-N", N]
+        return III("encode", "-o", self.orig, "-e", self.enc, *N, *args, check=check)
 
     def decode(self, *args, check=True):
         return III("decode", "-e", self.enc, "-d", self.dec, *args, check=check)
 
     def check_sequence(self, codec_args, N, ext, exact_T=None):
         '''A, B and C for one configuration.'''
+        ref = video_frames(VIDEO, N_ORIGINALS)
         self.encode(*codec_args, N=N)
-        # A. One original and one code-stream per frame, numbered 0..N-1.
-        self.assertEqual(indexes(self.dir, r"^original_(\d{4})\.png$"), list(range(N)))
+        # A. One code-stream per frame, numbered 0..N-1.
         self.assertEqual(indexes(self.dir, rf"^encoded_(\d{{4}})(?:_.*)?{re.escape(ext)}$")[-1], N - 1)
         self.assertEqual(sorted(set(indexes(self.dir, rf"^encoded_(\d{{4}})(?:_.*)?{re.escape(ext)}$"))), list(range(N)))
-        # A. Original order: frame i of III is frame i of the video.
-        ref = video_frames(VIDEO, N)
-        for i in range(N):
-            self.assertTrue(np.array_equal(iio.imread(os.path.join(self.dir, f"original_{i:04d}.png")), ref[i]), f"frame {i} out of order")
+        # A. The input sequence is not modified.
+        self.assertEqual(indexes(self.dir, r"^original_(\d{4})\.png$"), list(range(N_ORIGINALS)))
+        for i in range(N_ORIGINALS):
+            self.assertTrue(np.array_equal(iio.imread(os.path.join(self.dir, f"original_{i:04d}.png")), ref[i]), f"original {i} modified")
         # B. Decoding.
         self.decode(*codec_args)
         self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), list(range(N)))
@@ -214,6 +226,7 @@ class Quantizers(III_TestCase):
         # Each subtest starts with an empty directory.
         shutil.rmtree(self.dir)
         os.mkdir(self.dir)
+        write_sequence(self.orig, N_ORIGINALS)
         args = T + self.QUANTIZERS[q] + ["-c", "PNG"]
         decoded = self.check_sequence(args, N=N, ext=".png")
         side = re.compile(rf"^encoded_(\d{{4}})(?:_.*)?{self.SIDE_INFO[q]}$")
@@ -267,13 +280,40 @@ class Quantizers(III_TestCase):
 
 class Behaviour(III_TestCase):
 
-    def test_N_larger_than_video(self):
-        short = os.path.join(self.dir, "short.mp4")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", VIDEO, "-frames:v", "3", "-c:v", "libx264", "-qp", "0", short], check=True)
-        p = III("encode", "-o", short, "-e", self.enc, "-N", 10)
-        self.assertIn("only 3 frames", p.stderr)
+    def test_N_larger_than_the_sequence(self):
+        p = self.encode(N=10)
+        self.assertIn(f"only {N_ORIGINALS} images", p.stderr)
         self.decode()
-        self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), [0, 1, 2])
+        self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), list(range(N_ORIGINALS)))
+
+    def test_without_N_all_the_images_are_encoded(self):
+        self.encode(N=None)
+        self.assertEqual(indexes(self.dir, r"^encoded_(\d{4})\.tif$"), list(range(N_ORIGINALS)))
+
+    def test_the_sequence_ends_at_the_first_gap(self):
+        os.rename(os.path.join(self.dir, "original_0003.png"), os.path.join(self.dir, "original_0013.png"))
+        p = self.encode(N=None)
+        self.assertIn("original_0003.png not found", p.stderr)
+        self.assertEqual(indexes(self.dir, r"^encoded_(\d{4})\.tif$"), [0, 1, 2])
+
+    def test_input_pattern(self):
+        '''-o can also be /dir/original_????.png or /dir/original_%04d.png.'''
+        for pattern in ("original_????.png", "original_%04d.png"):
+            with self.subTest(pattern=pattern):
+                III("encode", "-o", os.path.join(self.dir, pattern), "-e", self.enc, "-N", 2)
+                self.assertEqual(indexes(self.dir, r"^encoded_(\d{4})\.tif$"), [0, 1])
+
+    def test_sequence_not_starting_at_0_is_an_error(self):
+        os.remove(os.path.join(self.dir, "original_0000.png"))
+        p = self.encode(N=None, check=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("numbered from 0", p.stderr)
+
+    def test_images_with_different_sizes_is_an_error(self):
+        iio.imwrite(os.path.join(self.dir, "original_0001.png"), np.zeros((16, 16, 3), dtype=np.uint8))
+        p = self.encode(N=2, check=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("has dimensions", p.stderr)
 
     def test_decode_without_N_decodes_all_encoded_frames(self):
         self.encode(N=4)
@@ -281,12 +321,13 @@ class Behaviour(III_TestCase):
         self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), [0, 1, 2, 3])
 
     def test_old_files_are_removed(self):
-        for fn in ("encoded_0099.tif", "encoded_0099_shape.bin", "original_0099.png", "decoded_0099.png"):
+        for fn in ("encoded_0099.tif", "encoded_0099_shape.bin", "decoded_0099.png"):
             open(os.path.join(self.dir, fn), "w").close()
         open(os.path.join(self.dir, "unrelated.txt"), "w").close()
         self.encode(N=2)
         self.assertEqual(indexes(self.dir, r"^encoded_(\d{4})\.tif$"), [0, 1])
-        self.assertEqual(indexes(self.dir, r"^original_(\d{4})\.png$"), [0, 1])
+        # The input images are never removed.
+        self.assertEqual(indexes(self.dir, r"^original_(\d{4})\.png$"), list(range(N_ORIGINALS)))
         self.decode()
         self.assertEqual(indexes(self.dir, r"^decoded_(\d{4})\.png$"), [0, 1])
         self.assertTrue(os.path.exists(os.path.join(self.dir, "unrelated.txt")))
@@ -326,12 +367,12 @@ class Behaviour(III_TestCase):
         self.assertIn("-T 2D-DCT", p.stderr)
 
     def test_missing_input_is_an_error(self):
-        p = III("encode", "-o", os.path.join(self.dir, "nothing.mp4"), "-e", self.enc, check=False)
+        p = III("encode", "-o", os.path.join(self.dir, "nothing"), "-e", self.enc, check=False)
         self.assertEqual(p.returncode, 1)
-        self.assertIn("not found", p.stderr)
+        self.assertIn("No input images", p.stderr)
 
     def test_missing_output_directory_is_an_error(self):
-        p = III("encode", "-o", VIDEO, "-e", os.path.join(self.dir, "no", "encoded"), "-N", 1, check=False)
+        p = III("encode", "-o", self.orig, "-e", os.path.join(self.dir, "no", "encoded"), "-N", 1, check=False)
         self.assertEqual(p.returncode, 1)
         self.assertIn("does not exist", p.stderr)
 
@@ -352,14 +393,25 @@ class Behaviour(III_TestCase):
         self.assertNotIn("Traceback", p.stderr)
 
 class DefaultPaths(unittest.TestCase):
-    '''Default names: /tmp/encoded_NNNN.<ext> and /tmp/decoded_NNNN.png.'''
+    '''Default names: /tmp/original_NNNN.png, /tmp/encoded_NNNN.tif
+    and /tmp/decoded_NNNN.png. To avoid overwriting the
+    /tmp/original_NNNN.png images of the user, the input sequence is
+    given with -o.'''
+
+    def test_default_input(self):
+        code = "import sys; sys.argv = ['III.py', 'encode']; import III; print(III.parser.parser.parse_known_args()[0].original)"
+        p = subprocess.run([PYTHON, "-c", code], cwd=SRC, capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout.split()[-1], "/tmp/original")
 
     def test_defaults(self):
-        III("encode", "-o", VIDEO, "-N", 3, "-c", "PNG")
+        d = tempfile.mkdtemp(prefix="test_III_")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        write_sequence(os.path.join(d, "original"), 3)
+        III("encode", "-o", os.path.join(d, "original"))
         for i in range(3):
-            self.assertTrue(os.path.isfile(f"/tmp/encoded_{i:04d}.png"))
-        self.assertEqual(indexes("/tmp", r"^encoded_(\d{4})\.png$"), [0, 1, 2])
-        III("decode", "-c", "PNG")
+            self.assertTrue(os.path.isfile(f"/tmp/encoded_{i:04d}.tif"))
+        self.assertEqual(indexes("/tmp", r"^encoded_(\d{4})\.tif$"), [0, 1, 2])
+        III("decode")
         self.assertEqual(indexes("/tmp", r"^decoded_(\d{4})\.png$"), [0, 1, 2])
         for i in range(3):
             self.assertEqual(iio.imread(f"/tmp/decoded_{i:04d}.png").shape, VIDEO_SHAPE)

@@ -32,32 +32,40 @@ A programming environment to test and develop image and video compression algori
 
 ### Video coding
 
-III encodes each frame of the video independently with the selected 2D image codec. First, download the default input video:
+III encodes each image of a sequence of PNG images (`/tmp/original_0000.png`, `/tmp/original_0001.png`, ...) independently with the selected 2D image codec. First, download a video and extract its first 10 frames:
 
       wget http://www.hpca.ual.es/~vruiz/videos/mobile_352x288x30x420x300.mp4 -P /tmp/
+      ffmpeg -i /tmp/mobile_352x288x30x420x300.mp4 -frames:v 10 -start_number 0 /tmp/original_%04d.png
       cd src
 
-Using the 2D-DCT (the first 10 frames, YCrCb, deadzone quantization with step 64 and PNG):
+Using the default pipeline (2D-DCT, YCoCg, deadzone and TIFF):
 
-      python III.py encode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG -N 10
+      python III.py encode
+      python III.py decode
+      ls /tmp/encoded_????.tif          # Code-stream of each frame
+      ffplay -loop 0 /tmp/decoded_%04d.png
+
+Using the 2D-DCT (YCrCb, deadzone quantization with step 64 and PNG):
+
+      python III.py encode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG
       python III.py decode -T 2D-DCT -t YCrCb -a deadzone -q 64 -c PNG
       ls /tmp/encoded_????.png          # Code-stream of each frame
       cat /tmp/encoded_III.txt          # Manifest (number of frames, size, BPP, ...)
       ffplay -loop 0 /tmp/decoded_%04d.png
 
-Using the 2D-DWT (the first 10 frames, 3 levels of decomposition and TIFF, the default entropy codec):
+Using the 2D-DWT (3 levels of decomposition and TIFF, the default entropy codec):
 
-      python III.py encode -T 2D-DWT -l 3 -N 10
+      python III.py encode -T 2D-DWT -l 3
       python III.py decode -T 2D-DWT -l 3
       ls /tmp/encoded_0000_*.tif        # One file per subband and frame
       ffplay -loop 0 /tmp/decoded_%04d.png
 
 Using the 2D-DWT with YCrCb, color vector quantization (16 clusters per subband) and PNG:
 
-      python III.py encode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG -N 10
+      python III.py encode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
       python III.py decode -T 2D-DWT -l 3 -t YCrCb -a color-VQ -q 16 -f no_filter -c PNG
       ls /tmp/encoded_0000_*            # One .png and one codebook (_centroids.npz) per subband and frame
       ffplay -loop 0 /tmp/decoded_%04d.png
 
-The decoder must use the same parameters as the encoder. Encoded frames are written to `/tmp/encoded_NNNN*` (`-e` changes the prefix) and decoded frames to `/tmp/decoded_NNNN.png` (`-d`).
+By default all the images of the sequence are encoded (`-N` limits the number). The decoder must use the same parameters as the encoder. The input images are read from `/tmp/original_NNNN.png` (`-o` changes the prefix), encoded frames are written to `/tmp/encoded_NNNN*` (`-e`) and decoded frames to `/tmp/decoded_NNNN.png` (`-d`).
 

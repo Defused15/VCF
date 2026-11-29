@@ -1,18 +1,21 @@
 '''III coding: runs a 2D image codec for each image of a sequence.'''
 
-# Each frame of the input video is encoded independently with the 2D
-# image pipeline selected by the command line (-T spatial transform,
-# -t color transform, -a quantizer, -f filter, -c entropy codec),
-# using the encode_fn()/decode_fn() methods of the spatial-transform
-# codec. Nothing of the 2D pipeline is re-implemented here.
+# Each image of the input sequence is encoded independently with the
+# 2D image pipeline selected by the command line (-T spatial
+# transform, -t color transform, -a quantizer, -f filter, -c entropy
+# codec), using the encode_fn()/decode_fn() methods of the
+# spatial-transform codec. Nothing of the 2D pipeline is
+# re-implemented here.
 #
 # Files (default prefixes, see -o, -e and -d):
 #
-#   encode: <video> -> /tmp/original_NNNN.png (extracted frames, used
-#           as input of the 2D encoder and by RDE.py)
-#                   -> /tmp/encoded_NNNN* (code-stream of the frame,
+#   encode: /tmp/original_NNNN.png (input sequence, NNNN = 0000, 0001,
+#           ..., for example generated with
+#           ffmpeg -i video.mp4 -start_number 0 /tmp/original_%04d.png)
+#                   -> /tmp/encoded_NNNN* (code-stream of the image,
 #           whose extension and number of files depend on the 2D codec,
-#           for example /tmp/encoded_0000.png for 2D-DCT and PNG)
+#           for example /tmp/encoded_0000.tif for 2D-DCT and TIFF, the
+#           default entropy codec)
 #                   -> /tmp/encoded_III.txt (manifest of the sequence)
 #
 #   decode: /tmp/encoded_NNNN* -> /tmp/decoded_NNNN.png
@@ -21,25 +24,16 @@ import sys
 import os
 import re
 import logging
-import urllib.parse
 import numpy as np
 import main
 with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
     f.write(__doc__)
 import parser
 import video_coding as EVC
-import av  # pip install av
 import importlib
 import imageio.v3 as iio
 
-# Default input video: the local copy suggested in the README, if it
-# has been downloaded, or the remote one otherwise.
-LOCAL_DEFAULT_VIDEO = "/tmp/mobile_352x288x30x420x300.mp4"
-if os.path.exists(LOCAL_DEFAULT_VIDEO):
-    DEFAULT_VIDEO = LOCAL_DEFAULT_VIDEO
-else:
-    DEFAULT_VIDEO = EVC.ENCODE_INPUT
-
+DEFAULT_ORIGINAL_PREFIX = "/tmp/original"
 MANIFEST_SUFFIX = "_III.txt"
 FRAME_DIGITS = 4
 
@@ -47,7 +41,7 @@ FRAME_DIGITS = 4
 parser.parser_encode.add_argument("-T", "--transform", type=str,
     help=f"2D-transform, default: {EVC.DEFAULT_TRANSFORM}",
     default=EVC.DEFAULT_TRANSFORM)
-parser.parser_encode.add_argument("-N", "--number_of_frames", type=parser.int_or_str, help=f"Number of frames to encode (default: {EVC.N_FRAMES})", default=f"{EVC.N_FRAMES}")
+parser.parser_encode.add_argument("-N", "--number_of_frames", type=parser.int_or_str, help="Number of images to encode (default: all the images of the input sequence)", default=None)
 
 # Decoder parser
 parser.parser_decode.add_argument("-T", "--transform", type=str,
@@ -70,11 +64,11 @@ except ModuleNotFoundError as e:
     raise
 
 # The image codecs define "-o" with a default image. In III, the input
-# is a video.
-parser.parser_encode.set_defaults(original=DEFAULT_VIDEO)
+# is a sequence of PNG images.
+parser.parser_encode.set_defaults(original=DEFAULT_ORIGINAL_PREFIX)
 for action in parser.parser_encode._actions:
     if action.dest == "original":
-        action.help = f"Input video (default: {DEFAULT_VIDEO})"
+        action.help = f"Prefix of the input sequence of PNG images (default: {DEFAULT_ORIGINAL_PREFIX}). Image i is read from <prefix>_%0{FRAME_DIGITS}d.png"
     elif action.dest == "encoded":
         action.help = f"Prefix of the output code-streams (default: {EVC.ENCODE_OUTPUT_PREFIX}). Frame i is written to <prefix>_%0{FRAME_DIGITS}d*"
 for action in parser.parser_decode._actions:
@@ -121,8 +115,20 @@ def remove_frame_files(prefix):
     if removed:
         logging.info(f"Removed {removed} old files with prefix {prefix}_")
 
-def is_url(fn):
-    return urllib.parse.urlparse(fn).scheme.lower() in ("http", "https", "ftp", "rtsp")
+def original_prefix(fn):
+    '''The prefix of the input sequence. Besides the prefix
+    (/tmp/original), the name of the images can be given as a pattern
+    (/tmp/original_????.png or /tmp/original_%04d.png).'''
+    m = re.match(rf"^(.*)_(?:\?{{{FRAME_DIGITS}}}|%0{FRAME_DIGITS}d)\.png$", fn)
+    return m.group(1) if m else fn
+
+def list_input_images(prefix):
+    '''Returns the sorted indexes of the images <prefix>_NNNN.png.'''
+    directory = os.path.dirname(prefix) or "."
+    if not os.path.isdir(directory):
+        raise III_Error(f"Directory {directory} does not exist")
+    regex = re.compile(rf"^{re.escape(os.path.basename(prefix))}_(\d{{{FRAME_DIGITS}}})\.png$")
+    return sorted(int(m.group(1)) for m in map(regex.match, os.listdir(directory)) if m)
 
 def write_manifest(fn, info):
     with open(fn, 'w') as f:
@@ -163,75 +169,63 @@ class CoDec(EVC.CoDec):
         super().bye()
 
     def encode(self):
-        '''Input a video file recognized by av (that can also be a single
-        image) and output one or more files per frame depending on the
-        selected 2D image encoder.
-
-        '''
+        '''Input the sequence of PNG images <-o>_NNNN.png (NNNN = 0000,
+        0001, ...) and output one or more files per image depending on
+        the selected 2D image encoder.'''
         logging.debug("trace")
-        fn = self.args.original
+        in_prefix = original_prefix(self.args.original)
         N = self.args.number_of_frames
-        if not isinstance(N, int) or N <= 0:
+        if N is not None and (not isinstance(N, int) or N <= 0):
             raise III_Error(f"The number of frames (-N) must be a positive integer (current value: {N})")
-        if not is_url(fn) and not os.path.isfile(fn):
-            raise III_Error(f"Input video {fn} not found")
         out_dir = os.path.dirname(self.encoded_prefix) or "."
         if not os.path.isdir(out_dir):
             raise III_Error(f"Output directory {out_dir} does not exist")
-        original_prefix = os.path.join(out_dir, "original")
+
+        # The input images must be numbered 0000, 0001, ... without gaps.
+        indexes = list_input_images(in_prefix)
+        if not indexes:
+            raise III_Error(f"No input images {frame_name(in_prefix, 0)}.png, {frame_name(in_prefix, 1)}.png, ... found")
+        N_available = next((i for i, j in enumerate(indexes) if i != j), len(indexes))
+        if N_available == 0:
+            raise III_Error(f"{frame_name(in_prefix, 0)}.png not found (the input images must be numbered from 0)")
+        if N is None:
+            if N_available < len(indexes):
+                logging.warning(f"{frame_name(in_prefix, N_available)}.png not found: only the first {N_available} images will be encoded")
+            N = N_available
+        elif N > N_available:
+            logging.warning(f"The input sequence has only {N_available} images (requested {N})")
+            N = N_available
 
         # Avoid confusing the results of previous runs with the current ones.
         remove_frame_files(self.encoded_prefix)
-        remove_frame_files(original_prefix)
         if os.path.exists(self.manifest_fn):
             os.remove(self.manifest_fn)
 
-        if not is_url(fn):
-            self.total_input_size = os.path.getsize(fn)
-        logging.info(f"Encoding {fn} ({N} frames at most)")
-        try:
-            container = av.open(fn)
-        except Exception as e:
-            raise III_Error(f"Unable to open {fn}: {e}") from e
-        img_counter = 0
+        logging.info(f"Encoding {N} images {frame_name(in_prefix, 0)}.png, ...")
         width = height = None
-        try:
-            if len(container.streams.video) == 0:
-                raise III_Error(f"{fn} has no video streams")
-            stream = container.streams.video[0]
-            for frame in container.decode(stream):
-                if img_counter >= N:
-                    break
-                img = np.array(frame.to_image().convert("RGB"))
-                if width is None:
-                    height, width = img.shape[:2]
-                elif img.shape[:2] != (height, width):
-                    raise III_Error(f"Frame {img_counter} has shape {img.shape[:2]} but the previous ones have {(height, width)}")
-                original_fn = frame_name(original_prefix, img_counter) + ".png"
-                iio.imwrite(original_fn, img)
-                encoded_fn = frame_name(self.encoded_prefix, img_counter)
-                logging.info(f"Encoding frame {img_counter} ({original_fn}) into {encoded_fn}*")
-                try:
-                    self.transform_codec.encode_fn(original_fn, encoded_fn)
-                except Exception as e:
-                    raise III_Error(f"Error encoding frame {img_counter} with {self.args.transform}: {type(e).__name__}: {e}") from e
-                img_counter += 1
-        finally:
-            container.close()
-
-        if img_counter == 0:
-            raise III_Error(f"No frames could be read from {fn}")
-        if img_counter < N:
-            logging.warning(f"The video has only {img_counter} frames (requested {N})")
+        for i in range(N):
+            original_fn = frame_name(in_prefix, i) + ".png"
+            shape = iio.imread(original_fn).shape
+            if width is None:
+                height, width = shape[:2]
+            elif shape[:2] != (height, width):
+                raise III_Error(f"{original_fn} has dimensions {shape[:2]} but the previous images have {(height, width)}")
+            self.total_input_size += os.path.getsize(original_fn)
+            encoded_fn = frame_name(self.encoded_prefix, i)
+            logging.info(f"Encoding frame {i} ({original_fn}) into {encoded_fn}*")
+            try:
+                self.transform_codec.encode_fn(original_fn, encoded_fn)
+            except Exception as e:
+                raise III_Error(f"Error encoding frame {i} with {self.args.transform}: {type(e).__name__}: {e}") from e
 
         # Check that every frame has generated its code-stream.
         frames = list_frame_files(self.encoded_prefix)
-        missing = [i for i in range(img_counter) if i not in frames]
+        missing = [i for i in range(N) if i not in frames]
         if missing:
             raise III_Error(f"The 2D encoder did not generate files for frames {missing}")
         self.total_output_size = sum(os.path.getsize(p) for paths in frames.values() for p in paths)
 
-        self.N_frames = img_counter
+        self.N_frames = N
         self.width, self.height = width, height
         BPP = (self.total_output_size*8)/(self.N_frames*self.width*self.height)
         write_manifest(self.manifest_fn, {
@@ -240,7 +234,7 @@ class CoDec(EVC.CoDec):
             "width": self.width,
             "transform": self.args.transform,
             "file_extension": self.transform_codec.file_extension,
-            "original": fn,
+            "original": in_prefix,
             "total_output_bytes": self.total_output_size,
             "BPP": BPP,
             "command": " ".join(sys.argv[1:]),
