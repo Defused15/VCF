@@ -129,7 +129,7 @@ class CoDec(EIC.CoDec):
         # Inicializamos con ceros 
         history = deque([0] * self.ORDER, maxlen=self.ORDER if self.ORDER > 0 else 1)
         for i, symbol in enumerate(data):
-            if i % 50000 == 0: sys.stdout.write(f"\rEnc: {i}")
+            if i % 50000 == 0: logging.debug(f"Encoded {i}/{len(data)} symbols")
             ctx_key = tuple(history) if self.ORDER > 0 else ()
             model = ctx_manager.get_model(ctx_key)
             encoder.encode_symbol(symbol, model, output)
@@ -138,7 +138,6 @@ class CoDec(EIC.CoDec):
             if self.ORDER > 0:
                 history.append(symbol) 
         encoder.flush(output)
-        print("") 
         return output
 
     def _decode(self, bits, num_symbols):
@@ -149,7 +148,7 @@ class CoDec(EIC.CoDec):
         # Historial idéntico al encoder
         history = deque([0] * self.ORDER, maxlen=self.ORDER if self.ORDER > 0 else 1)
         for i in range(num_symbols):
-            if i % 10000 == 0: sys.stdout.write(f"\rDec: {i}/{num_symbols}")
+            if i % 10000 == 0: logging.debug(f"Decoded {i}/{num_symbols} symbols")
             ctx_key = tuple(history) if self.ORDER > 0 else ()
             model = ctx_manager.get_model(ctx_key)
             symbol = decoder.decode_symbol(model)
@@ -157,7 +156,6 @@ class CoDec(EIC.CoDec):
             model.update(symbol)
             if self.ORDER > 0:
                 history.append(symbol)
-        print("")
         return decoded
 
     def compress(self, img, fn="/tmp/encoded"):
