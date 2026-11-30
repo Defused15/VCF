@@ -3,8 +3,6 @@
 import numpy as np
 import logging
 import main
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 import parser
 
 from scalar_quantization.deadzone_quantization import Deadzone_Quantizer as Quantizer # pip install "scalar_quantization @ git+https://github.com/vicente-gonzalez-ruiz/scalar_quantization"

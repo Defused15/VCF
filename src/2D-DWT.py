@@ -7,8 +7,6 @@ import pywt # pip install pywavelets
 import os
 import logging
 import main
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 import parser
 import importlib
 

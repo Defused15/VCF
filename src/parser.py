@@ -93,11 +93,11 @@ class CustomArgumentParser_deleteme(argparse.ArgumentParser):
         #print("\nThis help only shows information about the top-level parameters.\nTo get information about lower-level parameters, use:\n\"python lower-level_module.py {encode|decode} -h\".\nSee docs/README.md to discover the available modules and their usage level.")
         exit(status)
 
-try:
-    with open("/tmp/description.txt", 'r') as f:
-        description = f.readline()
-except FileNotFoundError:
-    description = None
+# The description shown by -h is the first line of the docstring of
+# the program being run (before, each module wrote its docstring in
+# /tmp/description.txt before importing this module).
+import __main__
+description = (getattr(__main__, "__doc__", None) or "").strip().split("\n")[0] or None
         
 #def create_parser(description):
 # Main parameter of the arguments parser: "encode" or "decode"

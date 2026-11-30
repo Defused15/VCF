@@ -1,14 +1,9 @@
-
-'''
-# Huffman adaptativo
-'''
+'''Context-based adaptive Huffman coding (CBAHC).'''
 
 import io
 import numpy as np
 import main
 import logging
-with open("/tmp/description.txt", 'w') as f:  # Archivo temporal para el parser
-    f.write(__doc__)
 import parser
 
 # Añadimos el parámetro --order al parser

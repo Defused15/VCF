@@ -10,8 +10,6 @@ import importlib
 import struct
 import color_transform_functions # from_RGB() and to_RGB() depend on -t
 
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 
 default_CT = "YCoCg"
 

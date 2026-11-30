@@ -6,8 +6,6 @@ import imageio.v3 as iio
 import logging
 import numpy as np
 import cv2 as cv # pip install opencv-python
-with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
-    f.write(__doc__)
 import parser
 import main
 import entropy_image_coding as EIC

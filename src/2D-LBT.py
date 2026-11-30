@@ -15,8 +15,6 @@ import torch.nn as nn
 import torch.optim as optim
 import logging
 import main
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 import parser
 import importlib
 import struct
