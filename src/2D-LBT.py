@@ -1,4 +1,9 @@
-'''Exploiting spatial redundancy with the 2D Discrete Cosine Transform of constant block size.'''
+'''Exploiting spatial redundancy with a 2D Learned Block Transform (LBT) of constant block size.
+
+The transform (a linear autoencoder) is trained for each image,
+minimizing the reconstruction error plus (with -L) a coding gain term,
+and its decoding part is sent to the decoder as side information.
+'''
 
 import io
 #from skimage import io as skimage_io # pip install scikit-image
@@ -35,7 +40,7 @@ disable_subbands = False
 #_parser, parser_encode, parser_decode = parser.create_parser(description=__doc__)
 
 parser.parser_encode.add_argument("-B", "--block_size_DCT", type=parser.int_or_str, help=f"Block size (default: {default_block_size})", default=default_block_size)
-parser.parser_encode.add_argument("--side_info", type=str, help="Ruta para guardar los pesos entrenados (opcional)", default=None)
+parser.parser_encode.add_argument("--side_info", type=str, help="File where the trained weights are saved (default: <encoded>.weights.pth)", default=None)
 parser.parser_encode.add_argument("--epochs", type=int, help="Number of training epochs (default: %(default)s)", default=1000)
 parser.parser_encode.add_argument("--lr", type=float, help="Learning rate (default: %(default)s)", default=1e-3)
 parser.parser_encode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Color transform (default: \"{default_CT}\")", default=default_CT)
@@ -44,7 +49,7 @@ parser.parser_encode.add_argument("-L", "--Lambda", type=parser.int_or_str, help
 parser.parser_encode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Disable the coefficients reordering in subbands (default: \"{disable_subbands}\")", default=disable_subbands)
 
 parser.parser_decode.add_argument("-B", "--block_size_DCT", type=parser.int_or_str, help=f"Block size (default: {default_block_size})", default=default_block_size)
-parser.parser_decode.add_argument("--side_info", type=str, help="Ruta para cargar los pesos entrenados (opcional)", default=None)
+parser.parser_decode.add_argument("--side_info", type=str, help="File from which the trained weights are loaded (default: <encoded>.weights.pth)", default=None)
 parser.parser_decode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Color transform (default: \"{default_CT}\")", default=default_CT)
 parser.parser_decode.add_argument("-p", "--perceptual_quantization", action='store_true', help=f"Use perceptual dequantization (default: \"{perceptual_quantization}\")", default=perceptual_quantization)
 parser.parser_decode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Disable the coefficients reordering in subbands (default: \"{disable_subbands}\")", default=disable_subbands)
@@ -57,12 +62,12 @@ from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 class LBTModel(nn.Module):
     def __init__(self, n_features):
         super(LBTModel, self).__init__()
-        # Encoder: Input -> Coeficientes
+        # Encoder: input -> coefficients
         self.encoder = nn.Linear(n_features, n_features, bias=False)
-        # Decoder: Coeficientes -> Reconstrucción
+        # Decoder: coefficients -> reconstruction
         self.decoder = nn.Linear(n_features, n_features, bias=False)
 
-        # Inicialización Identidad
+        # Initialization of the weights
         self.reset_weights()
 
     def reset_weights(self):
@@ -87,22 +92,22 @@ class LearnedBlockTransform:
 
     def encode_image(self, img, side_info_file):
         """
-        1. Entrena el modelo con 'img'.
-        2. Guarda los pesos en 'side_info_file'.
-        3. Retorna la imagen transformada.
+        1. Trains the model with 'img'.
+        2. Saves the weights in 'side_info_file'.
+        3. Returns the transformed image.
         """
-        # --- Paso 1: Preparar datos ---
-        self.model.reset_weights() # Reiniciar pesos para entrenar desde cero
+        # --- Step 1: prepare the data ---
+        self.model.reset_weights() # Reset the weights to train from scratch
         self.model.train()
 
         blocks_flat = self._extract_blocks(img).reshape(-1, self.N)
         X = torch.from_numpy(blocks_flat).float()
 
-        # Calcular media actual para centrar
+        # Mean, to center the data
         self.mean_val = X.mean().item()
         X = X - self.mean_val
 
-        # --- Paso 2: Entrenamiento (Interno) ---
+        # --- Step 2: training ---
         optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
 
         for epoch in range(self.epochs):
@@ -128,15 +133,15 @@ class LearnedBlockTransform:
                 else:
                     logging.info(f"Epoch [{epoch+1}/{self.epochs}] - Loss {loss.item():.6f} (MSE: {mse_loss.item():.6f})")
 
-        # --- Paso 3: Guardar Side Info (SOLO DECODER) ---
-        # Solo guardamos los pesos del decoder (transformada inversa) y la media
-        # El encoder no es necesario para la decodificación
+        # --- Step 3: save the side information (only the decoder) ---
+        # Only the weights of the decoder (inverse transform) and the mean are saved
+        # The encoder is not needed for decoding
         torch.save({
             'decoder_state': self.model.decoder.state_dict(),
             'mean_val': self.mean_val
         }, side_info_file)
 
-        # --- Paso 4: Codificación (Inferencia) ---
+        # --- Step 4: encoding (inference) ---
         self.model.eval()
         with torch.no_grad():
             y_coeffs = self.model.encoder(X)
@@ -147,12 +152,12 @@ class LearnedBlockTransform:
 
     def decode_image(self, coeffs_img, shape, side_info_file):
         """
-        1. Carga pesos desde 'side_info_file'.
-        2. Retorna imagen reconstruida.
+        1. Loads the weights from 'side_info_file'.
+        2. Returns the reconstructed image.
         """
-        # --- Paso 1: Cargar Modelo (SOLO DECODER) ---
+        # --- Step 1: load the model (only the decoder) ---
         if not os.path.exists(side_info_file):
-            raise FileNotFoundError(f"No se encuentra el archivo de pesos: {side_info_file}")
+            raise FileNotFoundError(f"Weights file not found: {side_info_file}")
 
         checkpoint = torch.load(side_info_file)
         self.model.decoder.load_state_dict(checkpoint['decoder_state'])
@@ -160,14 +165,14 @@ class LearnedBlockTransform:
 
         self.model.eval()
 
-        # --- Paso 2: Decodificación ---
+        # --- Step 2: decoding ---
         H, W, C = shape
         coeffs_flat = self._extract_blocks(coeffs_img).reshape(-1, self.N)
 
         with torch.no_grad():
             Y = torch.from_numpy(coeffs_flat).float()
             x_recon = self.model.decoder(Y)
-            # Sumar la media guardada
+            # Add the saved mean
             x_recon = x_recon + self.mean_val
             x_numpy = x_recon.numpy()
 
@@ -251,7 +256,7 @@ class CoDec(CT.CoDec):
                 else:
                     logging.warning("sorry, perceptual quantization is only available for block_size=8")
         if args.quantizer == "deadzone":
-            self.offset = 128 # Ojo con esto
+            self.offset = 128 # Be careful with this
         else:
             self.offset = 0
 
@@ -262,9 +267,9 @@ class CoDec(CT.CoDec):
             try:
                 lambda_gain = float(args.Lambda)
             except ValueError:
-                logging.warning("Valor de Lambda inválido, usando 1e-6")
+                logging.warning("Invalid Lambda value, using 1e-6")
 
-        # 3. Instanciar LBT con los parámetros
+        # 3. LBT with these parameters
         self.lbt = LearnedBlockTransform(
             self.block_size, 
             epochs=epochs, 
@@ -394,7 +399,7 @@ class CoDec(CT.CoDec):
         else:
             side_info_path = f"{out_fn}.weights.pth"
 
-        logging.debug(f"Guardando pesos LBT en: {side_info_path}")
+        logging.debug(f"Saving the LBT weights in: {side_info_path}")
 
         DCT_img = self.lbt.encode_image(CT_img, side_info_path)
 
@@ -509,7 +514,7 @@ class CoDec(CT.CoDec):
         #print(decom_y, decom_y.shape)
         if args.disable_subbands:
             DCT_y = decom_y
-        else: # TO DO: Sustituirlo
+        else: # TO DO: replace it
             DCT_y = get_blocks(decom_y, self.block_size, self.block_size)
 
         #
@@ -538,7 +543,7 @@ class CoDec(CT.CoDec):
         else:
             side_info_path = f"{in_fn}.weights.pth"
 
-        logging.debug(f"Cargando pesos LBT desde: {side_info_path}")
+        logging.debug(f"Loading the LBT weights from: {side_info_path}")
 
         CT_y = self.lbt.decode_image(DCT_y, DCT_y.shape, side_info_path)
 
@@ -642,6 +647,6 @@ class CoDec(CT.CoDec):
 if __name__ == "__main__":
     #parser.description = __doc__
     #parser.parser.description = __doc__
-    #parser.description = "Descripción"
+    #parser.description = "Description"
     main.main(parser.parser, logging, CoDec)
     #main.main(_parser, logging, CoDec)
