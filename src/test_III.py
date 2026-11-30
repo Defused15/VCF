@@ -363,6 +363,48 @@ class ColorTransforms(III_TestCase):
                 if t in decoded and "YCoCg" in decoded:
                     self.assertFalse(np.array_equal(decoded[t], decoded["YCoCg"]), f"{name}: -t {t} gives the same result as -t YCoCg")
 
+class RateDistortion(III_TestCase):
+    '''After decoding, video_coding.CoDec.bye() shows the BPP and the
+    RMSE of the sequence.'''
+
+    def values(self, stderr):
+        rate = re.search(r"Rate: (\d+) bytes, ([\d.]+) bits/pixel", stderr)
+        dist = re.search(r"Distortion: RMSE = ([\d.]+) \(frames: min ([\d.]+), max ([\d.]+)\)", stderr)
+        J = re.search(r"J = R \+ D = ([\d.]+)", stderr)
+        return rate, dist, J
+
+    def test_BPP_and_RMSE(self):
+        N = 3
+        self.encode("-c", "PNG", N=N)
+        p = self.decode("-c", "PNG")
+        rate, dist, J = self.values(p.stderr)
+        self.assertTrue(rate and dist and J, p.stderr[-2000:])
+        # BPP: the one of the manifest (all the files of the frames).
+        manifest = dict(l.strip().split("=", 1) for l in open(self.enc + "_III.txt") if "=" in l)
+        self.assertEqual(int(rate.group(1)), int(manifest["total_output_bytes"]))
+        self.assertAlmostEqual(float(rate.group(2)), float(manifest["BPP"]), places=3)
+        # RMSE: square root of the mean squared error of all the samples
+        # of all the frames (not the mean of the RMSE of the frames).
+        MSEs = []
+        for i in range(N):
+            x = iio.imread(os.path.join(self.dir, f"original_{i:04d}.png")).astype(float)
+            y = iio.imread(os.path.join(self.dir, f"decoded_{i:04d}.png")).astype(float)
+            MSEs.append(np.mean((x - y) ** 2))
+        self.assertAlmostEqual(float(dist.group(1)), np.sqrt(np.mean(MSEs)), places=3)
+        self.assertAlmostEqual(float(dist.group(2)), min(np.sqrt(MSEs)), places=3)
+        self.assertAlmostEqual(float(dist.group(3)), max(np.sqrt(MSEs)), places=3)
+        self.assertAlmostEqual(float(J.group(1)), float(rate.group(2)) + float(dist.group(1)), places=3)
+
+    def test_without_originals(self):
+        self.encode(N=2)
+        for i in range(2):
+            os.remove(os.path.join(self.dir, f"original_{i:04d}.png"))
+        p = self.decode()
+        rate, dist, J = self.values(p.stderr)
+        self.assertTrue(rate)
+        self.assertIsNone(dist)
+        self.assertIn("RMSE not computed", p.stderr)
+
 class Behaviour(III_TestCase):
 
     def test_N_larger_than_the_sequence(self):
