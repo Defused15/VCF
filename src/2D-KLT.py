@@ -1,8 +1,8 @@
-'''
-Transformada de Bloque Aprendida (LBT) usando un Autoencoder de 3 capas.
+'''Exploiting spatial redundancy with the 2D Karhunen-Loève Transform (KLT) of constant block size.
 
-Este módulo implementa un método de compresión de imágenes basado en KLT (Karhunen-Loève Transform)
-que aprende la transformada óptima para maximizar la compactación de energía en bloques de píxeles.
+The transform (the eigenvectors of the covariance matrix of the blocks
+of the image) maximizes the energy compaction. It is computed for each
+image and sent to the decoder as side information.
 '''
 
 import numpy as np
@@ -45,28 +45,28 @@ import importlib
 import struct
 import cv2
 
-# Importar transformaciones de color
+# Color transforms
 # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
 import color_transform_functions # from_RGB() and to_RGB() depend on -t
 
-# Importar funciones DCT (Transformada Coseno Discreta) para el procesamiento de bloques
+# DCT2D functions used to reorder the coefficients in subbands
 # pip install "DCT2D @ git+https://github.com/vicente-gonzalez-ruiz/DCT2D"
 from DCT2D.block_DCT import get_subbands  # type: ignore
 from DCT2D.block_DCT import get_blocks  # type: ignore
 
-# Parámetros por defecto
+# Default parameters
 default_block_size = 8
 default_CT = "YCoCg"
 perceptual_quantization = False
 disable_subbands = False
 
-parser.parser_encode.add_argument("-B", "--block_size", type=parser.int_or_str, help=f"Tamaño de bloque (por defecto: {default_block_size})", default=default_block_size)
-parser.parser_encode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Transformada de color (por defecto: \"{default_CT}\")", default=default_CT)
-parser.parser_encode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Desactivar reordenamiento de coeficientes en subbandas (por defecto: \"{disable_subbands}\")", default=disable_subbands)
+parser.parser_encode.add_argument("-B", "--block_size", type=parser.int_or_str, help=f"Block size (default: {default_block_size})", default=default_block_size)
+parser.parser_encode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Color transform (default: \"{default_CT}\")", default=default_CT)
+parser.parser_encode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Disable the coefficients reordering in subbands (default: \"{disable_subbands}\")", default=disable_subbands)
 
-parser.parser_decode.add_argument("-B", "--block_size", type=parser.int_or_str, help=f"Tamaño de bloque (por defecto: {default_block_size})", default=default_block_size)
-parser.parser_decode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Transformada de color (por defecto: \"{default_CT}\")", default=default_CT)
-parser.parser_decode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Desactivar reordenamiento de coeficientes en subbandas (por defecto: \"{disable_subbands}\")", default=disable_subbands)
+parser.parser_decode.add_argument("-B", "--block_size", type=parser.int_or_str, help=f"Block size (default: {default_block_size})", default=default_block_size)
+parser.parser_decode.add_argument("-t", "--color_transform", type=parser.int_or_str, help=f"Color transform (default: \"{default_CT}\")", default=default_CT)
+parser.parser_decode.add_argument("-x", "--disable_subbands", action='store_true', help=f"Disable the coefficients reordering in subbands (default: \"{disable_subbands}\")", default=disable_subbands)
 
 
 args = parser.parser.parse_known_args()[0]
@@ -76,176 +76,176 @@ from_RGB, to_RGB = color_transform_functions.get(args.color_transform, CT)
 
 class LBT_Autoencoder:
     """
-    Autoencoder de 3 capas que aprende la transformada lineal óptima (KLT - Transformada Karhunen-Loève)
-    para maximizar la ganancia de codificación (compactación de energía).
+    Linear transform learned from the data (KLT - Karhunen-Loève Transform)
+    that maximizes the coding gain (energy compaction).
 
-    La idea es que la KLT descorrelaciona los datos y concentra la energía en pocos coeficientes,
-    mejorando la tasa de compresión respecto a transformadas fijas como DCT.
+    The KLT decorrelates the data and concentrates the energy in a few coefficients,
+    improving the compression ratio with respect to fixed transforms such as the DCT.
     """
     def __init__(self, block_size):
         """
-        Inicializa el autoencoder con un tamaño de bloque específico.
+        Initializes the transform for a given block size.
 
-        Parámetros:
-            block_size: Tamaño del bloque (debe ser entero positivo)
+        Parameters:
+            block_size: Block size (a positive integer)
 
-        Excepciones:
-            ValueError: Si block_size no es entero positivo
+        Raises:
+            ValueError: If block_size is not a positive integer
         """
         if not isinstance(block_size, (int, np.integer)):
-            raise ValueError(f"block_size debe ser un entero, recibido: {type(block_size)}")
+            raise ValueError(f"block_size must be an integer, received: {type(block_size)}")
         if block_size <= 0:
-            raise ValueError(f"block_size debe ser positivo, recibido: {block_size}")
+            raise ValueError(f"block_size must be positive, received: {block_size}")
 
         self.block_size = block_size
         self.input_dim = block_size * block_size
-        self.weights = None  # Matriz de transformada aprendida (pesos hacia adelante)
+        self.weights = None  # Learned transform matrix (forward weights)
 
     def train(self, patches):
         """
-        Aprende los pesos óptimos a partir de parches de la imagen.
+        Learns the optimal weights from the patches of the image.
 
-        Utiliza Análisis de Componentes Principales (PCA) / Transformada Karhunen-Loève
-        para encontrar los vectores propios de la matriz de covarianza de los datos.
-        Estos vectores propios forman la base ortogonal que maximiza la compactación de energía.
+        Uses Principal Component Analysis (PCA) / the Karhunen-Loève Transform
+        to find the eigenvectors of the covariance matrix of the data.
+        These eigenvectors are the orthogonal basis that maximizes the energy compaction.
 
-        Parámetros:
-            patches: arreglo de forma (N_parches, block_size, block_size) o (N_parches, input_dim)
+        Parameters:
+            patches: array of shape (N_patches, block_size, block_size) or (N_patches, input_dim)
 
-        Excepciones:
-            TypeError: Si patches no es un arreglo numpy
-            ValueError: Si patches tiene forma incompatible
-            np.linalg.LinAlgError: Si la matriz de covarianza es singular
+        Raises:
+            TypeError: If patches is not a numpy array
+            ValueError: If patches has an incompatible shape
+            np.linalg.LinAlgError: If the covariance matrix is singular
         """
         try:
-            # Validar tipo de entrada
+            # Check the type of the input
             if not isinstance(patches, np.ndarray):
-                raise TypeError(f"patches debe ser un arreglo numpy, recibido: {type(patches)}")
+                raise TypeError(f"patches must be a numpy array, received: {type(patches)}")
 
-            # Validar número de dimensiones
+            # Check the number of dimensions
             if patches.ndim not in [2, 3]:
-                raise ValueError(f"patches debe tener 2 o 3 dimensiones, recibido: {patches.ndim}")
+                raise ValueError(f"patches must have 2 or 3 dimensions, received: {patches.ndim}")
 
-            # Aplanar los parches si es necesario
+            # Flatten the patches if needed
             if patches.ndim == 3:
                 N, H, W = patches.shape
                 if H != self.block_size or W != self.block_size:
-                    raise ValueError(f"Forma de bloque esperada: ({self.block_size}, {self.block_size}), recibida: ({H}, {W})")
+                    raise ValueError(f"Expected block shape: ({self.block_size}, {self.block_size}), received: ({H}, {W})")
                 X = patches.reshape(-1, self.input_dim)
             else:
                 X = patches
                 if X.shape[1] != self.input_dim:
-                    raise ValueError(f"Dimensión esperada: {self.input_dim}, recibida: {X.shape[1]}")
+                    raise ValueError(f"Expected dimension: {self.input_dim}, received: {X.shape[1]}")
 
-            # Validar número de parches
+            # Check the number of patches
             if X.shape[0] < 2:
-                logging.warning(f"Número de parches muy pequeño ({X.shape[0]}). Se requieren al menos 2 parches para calcular covarianza confiable.")
+                logging.warning(f"Too few patches ({X.shape[0]}). At least 2 patches are needed to compute a reliable covariance.")
 
-            # Validar que hay datos válidos
+            # Check that the data are valid
             if np.any(np.isnan(X)) or np.any(np.isinf(X)):
-                raise ValueError("Los parches contienen valores NaN o infinitos")
+                raise ValueError("The patches contain NaN or infinite values")
 
-            # Calcular la matriz de covarianza: C = (X^T * X) / N
-            # La covarianza describe cómo se distribuye la varianza en los datos
+            # Covariance matrix: C = (X^T * X) / N
+            # The covariance describes how the variance is distributed in the data
             C = np.cov(X, rowvar=False)
 
-            # Validar covarianza
+            # Check the covariance
             if C.ndim != 2 or C.shape[0] != C.shape[1]:
-                raise ValueError(f"Covarianza debe ser cuadrada, forma: {C.shape}")
+                raise ValueError(f"The covariance must be square, shape: {C.shape}")
 
-            # Descomposición en valores y vectores propios
-            # eigh se utiliza para matrices simétricas/Hermitianas (la covarianza lo es)
-            # Retorna autovalores (w) y autovectores (v) ordenados en forma ascendente
+            # Eigendecomposition
+            # eigh is used for symmetric/Hermitian matrices (the covariance is)
+            # It returns the eigenvalues (w) and the eigenvectors (v) in ascending order
             w, v = np.linalg.eigh(C)
 
-            # Validar resultados de eigh
+            # Check the results of eigh
             if np.any(np.isnan(w)) or np.any(np.isnan(v)):
-                raise np.linalg.LinAlgError("Descomposición en valores/vectores propios produjo NaN")
+                raise np.linalg.LinAlgError("The eigendecomposition produced NaN")
 
-            # Ordenar los autovectores por autovalores descendentes (mayor energía primero)
-            # Los autovalores grandes corresponden a direcciones con alta varianza
+            # Sort the eigenvectors by descending eigenvalue (higher energy first)
+            # Large eigenvalues correspond to directions with high variance
             idx = np.argsort(w)[::-1]
-            self.weights = v[:, idx].T  # Las filas son autovectores. Forma: (D, D)
+            self.weights = v[:, idx].T  # The rows are the eigenvectors. Shape: (D, D)
 
-            logging.debug(f"LBT entrenado correctamente con {X.shape[0]} parches de tamaño {self.block_size}x{self.block_size}")
+            logging.debug(f"KLT computed from {X.shape[0]} patches of {self.block_size}x{self.block_size}")
 
         except TypeError as e:
-            logging.error(f"Error de tipo en train: {e}")
+            logging.error(f"Type error in train: {e}")
             raise
         except ValueError as e:
-            logging.error(f"Error de valor en train: {e}")
+            logging.error(f"Value error in train: {e}")
             raise
         except np.linalg.LinAlgError as e:
-            logging.error(f"Error de álgebra lineal en train: {e}")
+            logging.error(f"Linear algebra error in train: {e}")
             raise
 
     def set_weights(self, weights):
         """
-        Establece manualmente los pesos de la transformada.
+        Sets the weights of the transform.
 
-        Parámetros:
-            weights: Matriz de pesos de forma (input_dim, input_dim)
+        Parameters:
+            weights: Weights matrix of shape (input_dim, input_dim)
 
-        Excepciones:
-            TypeError: Si weights no es un arreglo numpy
-            ValueError: Si weights tiene forma incorrecta
+        Raises:
+            TypeError: If weights is not a numpy array
+            ValueError: If weights has a wrong shape
         """
         if not isinstance(weights, np.ndarray):
-            raise TypeError(f"weights debe ser un arreglo numpy, recibido: {type(weights)}")
+            raise TypeError(f"weights must be a numpy array, received: {type(weights)}")
 
         if weights.shape != (self.input_dim, self.input_dim):
-            raise ValueError(f"weights debe tener forma ({self.input_dim}, {self.input_dim}), recibida: {weights.shape}")
+            raise ValueError(f"weights must have shape ({self.input_dim}, {self.input_dim}), received: {weights.shape}")
 
         if np.any(np.isnan(weights)) or np.any(np.isinf(weights)):
-            raise ValueError("weights contiene valores NaN o infinitos")
+            raise ValueError("weights contains NaN or infinite values")
 
         self.weights = weights
-        logging.debug(f"Pesos de transformada establecidos correctamente")
+        logging.debug(f"Transform weights set")
 
     def get_weights(self):
         """
-        Retorna los pesos aprendidos de la transformada.
+        Returns the learned weights of the transform.
 
-        Retorna:
-            Matriz de pesos, o None si no ha sido entrenado
+        Returns:
+            Weights matrix, or None if it has not been trained
 
-        Excepciones:
-            RuntimeError: Si se intenta obtener pesos sin entrenar primero
+        Raises:
+            RuntimeError: If the weights are requested before training
         """
         if self.weights is None:
-            raise RuntimeError("Los pesos no han sido inicializados. Entrene el autoencoder primero.")
+            raise RuntimeError("The weights have not been initialized. Train the transform first.")
         return self.weights
 
     def forward(self, patches):
         """
-        Paso hacia adelante (Codificar / Transformar).
-        Aplica la transformada KLT aprendida a los parches.
+        Forward step (encode / transform).
+        Applies the learned KLT to the patches.
 
-        Entrada: arreglo de forma (N, block_size, block_size)
-        Salida: arreglo de forma (N, block_size, block_size) con coeficientes transformados
+        Input: array of shape (N, block_size, block_size)
+        Output: array of shape (N, block_size, block_size) with the transform coefficients
 
-        Excepciones:
-            RuntimeError: Si no se ha entrenado previamente
-            ValueError: Si la forma del parche es incorrecta
+        Raises:
+            RuntimeError: If the transform has not been trained
+            ValueError: If the shape of the patches is wrong
         """
         if self.weights is None:
             raise RuntimeError("Autoencoder no entrenado. Ejecute train() primero.")
 
         try:
             if patches.ndim != 3:
-                raise ValueError(f"patches debe ser 3D, recibido: {patches.ndim}D")
+                raise ValueError(f"patches must be 3D, received: {patches.ndim}D")
 
             N, H, W = patches.shape
             if H != self.block_size or W != self.block_size:
-                raise ValueError(f"Forma de bloque esperada: ({self.block_size}, {self.block_size}), recibida: ({H}, {W})")
+                raise ValueError(f"Expected block shape: ({self.block_size}, {self.block_size}), received: ({H}, {W})")
 
             X = patches.reshape(N, -1)  # (N, D)
 
-            # Verificar NaN/Inf
+            # Check NaN/Inf
             if np.any(np.isnan(X)) or np.any(np.isinf(X)):
-                raise ValueError("patches contiene valores NaN o infinitos")
+                raise ValueError("patches contains NaN or infinite values")
 
-            # Transformar: C = X @ W^T 
+            # Transform: C = X @ W^T 
             coeffs = np.dot(X, self.weights.T)
 
             if np.any(np.isnan(coeffs)):
@@ -254,77 +254,77 @@ class LBT_Autoencoder:
             return coeffs.reshape(N, H, W)
 
         except ValueError as e:
-            logging.error(f"Error en forward: {e}")
+            logging.error(f"Error in forward: {e}")
             raise
 
     def backward(self, coeffs):
         """
-        Paso hacia atrás (Decodificar / Transformada Inversa).
-        Reconstruye los parches originales desde los coeficientes transformados.
+        Backward step (decode / inverse transform).
+        Reconstructs the original patches from the transform coefficients.
 
-        Entrada: arreglo de forma (N, block_size, block_size) con coeficientes
-        Salida: arreglo de forma (N, block_size, block_size) reconstruido
+        Input: array of shape (N, block_size, block_size) with the coefficients
+        Output: reconstructed array of shape (N, block_size, block_size)
 
-        Excepciones:
-            RuntimeError: Si no se ha entrenado previamente
-            ValueError: Si la forma de los coeficientes es incorrecta
+        Raises:
+            RuntimeError: If the transform has not been trained
+            ValueError: If the shape of the coefficients is wrong
         """
         if self.weights is None:
             raise RuntimeError("Autoencoder no entrenado. Ejecute train() primero.")
 
         try:
             if coeffs.ndim != 3:
-                raise ValueError(f"coeffs debe ser 3D, recibido: {coeffs.ndim}D")
+                raise ValueError(f"coeffs must be 3D, received: {coeffs.ndim}D")
 
             N, H, W = coeffs.shape
             if H != self.block_size or W != self.block_size:
-                raise ValueError(f"Forma de bloque esperada: ({self.block_size}, {self.block_size}), recibida: ({H}, {W})")
+                raise ValueError(f"Expected block shape: ({self.block_size}, {self.block_size}), received: ({H}, {W})")
 
             Y = coeffs.reshape(N, -1)
 
-            # Verificar NaN/Inf
+            # Check NaN/Inf
             if np.any(np.isnan(Y)) or np.any(np.isinf(Y)):
-                raise ValueError("coeffs contiene valores NaN o infinitos")
+                raise ValueError("coeffs contains NaN or infinite values")
 
-            # Inversa: Rec = Y @ W
-            # Dado que W es ortogonal, W^(-1) = W^T.
+            # Inverse: Rec = Y @ W
+            # Since W is orthogonal, W^(-1) = W^T.
             rec = np.dot(Y, self.weights)
 
             if np.any(np.isnan(rec)):
-                raise ValueError("Reconstrucción contiene NaN")
+                raise ValueError("The reconstruction contains NaN")
 
             return rec.reshape(N, H, W)
 
         except ValueError as e:
-            logging.error(f"Error en backward: {e}")
+            logging.error(f"Error in backward: {e}")
             raise
 
 
 class CoDec(CT.CoDec):
     """
-    Codificador/Decodificador que utiliza la Transformada de Bloque Aprendida (LBT).
+    Encoder/decoder that uses the block KLT.
 
-    Extiende la clase CoDec del módulo de transformada de color seleccionada.
-    Implementa codificación y decodificación de imágenes usando LBT seguida de
-    cuantización y compresión de entropía.
+    Extends the CoDec class of the selected color transform module.
+    Implements the encoding and decoding of images using the KLT followed by
+    quantization and entropy coding.
     """
 
     def __init__(self, args):
         """
-        Inicializa el codificador/decodificador con los argumentos de configuración.
+        Initializes the encoder/decoder with the command line arguments.
 
-        Parámetros:
-            args: Argumentos de línea de comandos
+        Parameters:
+            args: Command line arguments
 
-        Excepciones:
-            AttributeError: Si faltan atributos requeridos en args
-            ValueError: Si block_size es inválido
+        Raises:
+            AttributeError: If args lacks required attributes
+            ValueError: If block_size is invalid
         """
         logging.debug("trace")
         try:
-            # Validar argumentos requeridos
+            # Check the required arguments
             if not hasattr(args, 'block_size'):
-                raise AttributeError("args debe tener atributo 'block_size'")
+                raise AttributeError("args must have the attribute 'block_size'")
 
             block_size = args.block_size
             if isinstance(block_size, str):
@@ -334,14 +334,14 @@ class CoDec(CT.CoDec):
                     raise ValueError(f"block_size no puede convertirse a entero: {block_size}")
 
             if not isinstance(block_size, (int, np.integer)) or block_size <= 0:
-                raise ValueError(f"block_size debe ser entero positivo, recibido: {block_size}")
+                raise ValueError(f"block_size must be a positive integer, received: {block_size}")
 
             super().__init__(args)
             self.block_size = block_size
             self.lbt = LBT_Autoencoder(self.block_size)
 
-            # Establecer desplazamiento según el cuantizador usado
-            # El cuantizador "deadzone" requiere un desplazamiento de 128 para centrar valores
+            # Offset depending on the quantizer
+            # The "deadzone" quantizer needs an offset of 128 to center the values
             if hasattr(args, 'quantizer') and args.quantizer == "deadzone":
                 self.offset = 128
             else:
@@ -350,60 +350,60 @@ class CoDec(CT.CoDec):
             logging.debug(f"CoDec inicializado: block_size={self.block_size}, offset={self.offset}")
 
         except (AttributeError, ValueError) as e:
-            logging.error(f"Error en inicialización de CoDec: {e}")
+            logging.error(f"Error initializing CoDec: {e}")
             raise
 
     def pad_and_center_to_multiple_of_block_size(self, img):
         """
-        Rellena la imagen con ceros para que sus dimensiones sean múltiplos del tamaño de bloque.
+        Pads the image with zeros so that its dimensions are multiples of the block size.
 
-        Este paso es necesario porque la transformada de bloque requiere que la imagen
-        sea divisible por el tamaño de bloque.
+        This is needed because the block transform requires the size of the image
+        to be a multiple of the block size.
 
-        Parámetros:
-            img: imagen de entrada de forma (altura, ancho, canales)
+        Parameters:
+            img: input image of shape (height, width, channels)
 
-        Retorna:
-            Imagen rellenada con forma que es múltiplo del tamaño de bloque
+        Returns:
+            Padded image whose shape is a multiple of the block size
 
-        Excepciones:
-            ValueError: Si la imagen tiene formato incorrecto
-            TypeError: Si la imagen no es un arreglo numpy
+        Raises:
+            ValueError: If the image has a wrong format
+            TypeError: If the image is not a numpy array
         """
         try:
             if not isinstance(img, np.ndarray):
-                raise TypeError(f"img debe ser un arreglo numpy, recibido: {type(img)}")
+                raise TypeError(f"img must be a numpy array, received: {type(img)}")
 
             if img.ndim != 3:
-                raise ValueError(f"La imagen debe ser un arreglo 3D (altura, ancho, canales), recibido: {img.ndim}D")
+                raise ValueError(f"The image must be a 3D array (height, width, channels), received: {img.ndim}D")
 
             if img.shape[2] != 3:
-                logging.warning(f"Se esperan 3 canales, recibidos: {img.shape[2]}")
+                logging.warning(f"3 channels expected, received: {img.shape[2]}")
 
             self.original_shape = img.shape
             height, width, channels = img.shape
 
-            # Validar dimensiones
+            # Check the dimensions
             if height <= 0 or width <= 0 or channels <= 0:
-                raise ValueError(f"Dimensiones de imagen inválidas: {img.shape}")
+                raise ValueError(f"Invalid image dimensions: {img.shape}")
 
             if self.block_size <= 0:
-                raise ValueError(f"block_size inválido: {self.block_size}")
+                raise ValueError(f"Invalid block_size: {self.block_size}")
 
-            # Calcular las dimensiones de destino (múltiplos del tamaño de bloque)
+            # Target dimensions (multiples of the block size)
             target_height = (height + self.block_size - 1) // self.block_size * self.block_size
             target_width = (width + self.block_size - 1) // self.block_size * self.block_size
 
             pad_height = target_height - height
             pad_width = target_width - width
 
-            # Distribuir el relleno equitativamente entre arriba/abajo e izquierda/derecha
+            # Distribute the padding equally between top/bottom and left/right
             pad_top = pad_height // 2
             pad_bottom = pad_height - pad_top
             pad_left = pad_width // 2
             pad_right = pad_width - pad_left
 
-            # Aplicar el relleno
+            # Pad
             padded_img = np.pad(
                 img,
                 ((pad_top, pad_bottom), (pad_left, pad_right), (0, 0)),
@@ -411,35 +411,35 @@ class CoDec(CT.CoDec):
                 constant_values=0
             )
 
-            logging.debug(f"Imagen rellenada: {img.shape} -> {padded_img.shape}")
+            logging.debug(f"Padded image: {img.shape} -> {padded_img.shape}")
             return padded_img
 
         except (TypeError, ValueError) as e:
-            logging.error(f"Error en pad_and_center_to_multiple_of_block_size: {e}")
+            logging.error(f"Error in pad_and_center_to_multiple_of_block_size: {e}")
             raise
 
     def remove_padding(self, padded_img):
         """
-        Elimina el relleno agregado durante la codificación.
+        Removes the padding added when encoding.
 
-        Restaura la imagen a sus dimensiones originales.
+        Restores the original dimensions of the image.
 
-        Parámetros:
-            padded_img: imagen rellenada
+        Parameters:
+            padded_img: padded image
 
-        Retorna:
-            Imagen sin relleno con las dimensiones originales
+        Returns:
+            Image without padding, with the original dimensions
 
-        Excepciones:
-            ValueError: Si las dimensiones son inconsistentes
-            RuntimeError: Si original_shape no ha sido establecido
+        Raises:
+            ValueError: If the dimensions are inconsistent
+            RuntimeError: If original_shape has not been set
         """
         try:
             if not hasattr(self, 'original_shape') or self.original_shape is None:
                 raise RuntimeError("original_shape no ha sido establecido. Ejecute pad_and_center_to_multiple_of_block_size primero.")
 
             if not isinstance(padded_img, np.ndarray):
-                raise ValueError("padded_img debe ser un arreglo numpy")
+                raise ValueError("padded_img must be a numpy array")
 
             original_height, original_width, _  = self.original_shape
             padded_height, padded_width, _ = padded_img.shape
@@ -448,7 +448,7 @@ class CoDec(CT.CoDec):
             pad_width = padded_width - original_width
 
             if pad_height < 0 or pad_width < 0:
-                raise ValueError(f"Imagen rellenada más pequeña que original: original={self.original_shape}, padded={padded_img.shape}")
+                raise ValueError(f"The padded image is smaller than the original one: original={self.original_shape}, padded={padded_img.shape}")
 
             pad_top = pad_height // 2
             pad_left = pad_width // 2
@@ -460,302 +460,302 @@ class CoDec(CT.CoDec):
             ]
 
             if unpadded_img.shape != self.original_shape:
-                raise ValueError(f"Dimensiones de salida incorrectas: esperado {self.original_shape}, obtenido {unpadded_img.shape}")
+                raise ValueError(f"Wrong output dimensions: expected {self.original_shape}, obtained {unpadded_img.shape}")
 
             logging.debug(f"Padding removido: {padded_img.shape} -> {unpadded_img.shape}")
             return unpadded_img
 
         except (ValueError, RuntimeError) as e:
-            logging.error(f"Error en remove_padding: {e}")
+            logging.error(f"Error in remove_padding: {e}")
             raise
 
     def encode_fn(self, in_fn, out_fn):
         """
-        Codifica una imagen utilizando LBT.
+        Encodes an image using the KLT.
 
-        Proceso:
-        1. Lee la imagen
-        2. Rellena a múltiplos del tamaño de bloque
-        3. Aplica transformada de color
-        4. Entrena y aplica LBT para cada canal
-        5. Reordena coeficientes en subbandas (opcional)
-        6. Cuantiza los coeficientes
-        7. Comprime usando compresión de entropía
+        Process:
+        1. Reads the image
+        2. Pads it to multiples of the block size
+        3. Applies the color transform
+        4. Computes and applies the KLT of each channel
+        5. Reorders the coefficients in subbands (optional)
+        6. Quantizes the coefficients
+        7. Compresses them with the entropy codec
 
-        Parámetros:
-            in_fn: ruta del archivo de imagen original
-            out_fn: ruta del archivo de salida codificado
+        Parameters:
+            in_fn: file of the original image
+            out_fn: prefix of the encoded files
 
-        Excepciones:
-            FileNotFoundError: Si el archivo de entrada no existe
-            IOError: Si hay problemas al leer o escribir archivos
-            ValueError: Si la imagen está dañada o es inválida
+        Raises:
+            FileNotFoundError: If the input file does not exist
+            IOError: If there are problems reading or writing files
+            ValueError: If the image is corrupt or invalid
         """
         logging.debug("trace")
 
         try:
-            # Validar rutas
+            # Check the file names
             if not isinstance(in_fn, str):
-                raise ValueError(f"in_fn debe ser string, recibido: {type(in_fn)}")
+                raise ValueError(f"in_fn must be a string, received: {type(in_fn)}")
             if not isinstance(out_fn, str):
-                raise ValueError(f"out_fn debe ser string, recibido: {type(out_fn)}")
+                raise ValueError(f"out_fn must be a string, received: {type(out_fn)}")
 
-            # Validar que el archivo existe
+            # Check that the file exists
             if not os.path.exists(in_fn):
-                raise FileNotFoundError(f"Archivo de entrada no encontrado: {in_fn}")
+                raise FileNotFoundError(f"Input file not found: {in_fn}")
 
-            # Validar permisos de lectura
+            # Check the read permissions
             if not os.access(in_fn, os.R_OK):
-                raise PermissionError(f"Permiso denegado para leer: {in_fn}")
+                raise PermissionError(f"Permission denied to read: {in_fn}")
 
-            # Validar permisos de escritura en directorio de salida
+            # Check the write permissions of the output directory
             out_dir = os.path.dirname(out_fn) or "."
             if not os.access(out_dir, os.W_OK):
-                raise PermissionError(f"Permiso denegado para escribir en: {out_dir}")
+                raise PermissionError(f"Permission denied to write in: {out_dir}")
 
-            # Leer imagen y convertir a punto flotante
+            # Read the image and convert it to floating point
             try:
                 img = self.encode_read_fn(in_fn).astype(np.float32)
             except Exception as e:
-                raise IOError(f"Error al leer imagen: {in_fn}: {e}")
+                raise IOError(f"Error reading the image: {in_fn}: {e}")
 
             if img is None or img.size == 0:
-                raise ValueError(f"Imagen vacía o inválida: {in_fn}")
+                raise ValueError(f"Empty or invalid image: {in_fn}")
 
-            logging.info(f"Imagen leída: forma={img.shape}")
+            logging.info(f"Image read: shape={img.shape}")
 
-            # Rellenar la imagen
+            # Pad the image
             self.original_shape = img.shape
             padded_img = self.pad_and_center_to_multiple_of_block_size(img)
 
-            # Guardar las dimensiones originales para la decodificación
+            # Save the original dimensions for the decoder
             try:
                 with open(f"{out_fn}_shape.bin", "wb") as file:
                     file.write(struct.pack("iii", *self.original_shape))
             except IOError as e:
-                raise IOError(f"Error al escribir archivo de dimensiones: {out_fn}_shape.bin: {e}")
+                raise IOError(f"Error writing the dimensions file: {out_fn}_shape.bin: {e}")
 
             img = padded_img
-            # Aplicar desplazamiento para centrar valores
+            # Offset to center the values
             img -= self.offset
 
-            # Transformada de color (RGB -> YCoCg u otro espacio de color)
+            # Color transform (RGB -> YCoCg or another color space)
             try:
-                CT_img = from_RGB(img)  # Forma: (H, W, 3)
+                CT_img = from_RGB(img)  # Shape: (H, W, 3)
             except Exception as e:
-                raise ValueError(f"Error en transformada de color: {e}")
+                raise ValueError(f"Error in the color transform: {e}")
 
             H, W, C = CT_img.shape
 
-            # Preparar para LBT
-            # Extraer todos los bloques y entrenar la LBT
-            # Se utiliza una LBT independiente para cada canal para mejor decorrelación
+            # Prepare the KLT
+            # Extract all the blocks and compute the KLT
+            # An independent KLT is used for each channel for a better decorrelation
 
             transformed_channels = []
             lbt_weights = []
 
-            # Procesar cada canal de color independientemente
+            # Process each color channel independently
             for c in range(C):
                 try:
                     channel = CT_img[:, :, c]
 
-                    # Extraer parches (bloques no superpuestos)
-                    # channel tiene forma (H, W) donde H, W son múltiplos de block_size
+                    # Extract the patches (non-overlapping blocks)
+                    # channel has shape (H, W), where H and W are multiples of block_size
 
                     n_blocks_y = H // self.block_size
                     n_blocks_x = W // self.block_size
 
                     if n_blocks_y <= 0 or n_blocks_x <= 0:
-                        raise ValueError(f"Número de bloques inválido: ({n_blocks_y}, {n_blocks_x})")
+                        raise ValueError(f"Invalid number of blocks: ({n_blocks_y}, {n_blocks_x})")
 
-                    # Remodelar a (ny, nx, b, b) y luego a (N_bloques, b, b)
+                    # Reshape to (ny, nx, b, b) and then to (N_blocks, b, b)
                     patches = channel.reshape(n_blocks_y, self.block_size, n_blocks_x, self.block_size).swapaxes(1, 2).reshape(-1, self.block_size, self.block_size)
 
-                    # Entrenar LBT con los parches de este canal
+                    # Compute the KLT from the patches of this channel
                     lbt = LBT_Autoencoder(self.block_size)
                     lbt.train(patches)
                     weights = lbt.get_weights()
                     lbt_weights.append(weights)
 
-                    # Aplicar la transformada LBT hacia adelante
+                    # Apply the forward KLT
                     coeffs_patches = lbt.forward(patches)
 
-                    # Remodelar los coeficientes de vuelta a imagen
+                    # Reshape the coefficients back into an image
                     coeffs_img = coeffs_patches.reshape(n_blocks_y, n_blocks_x, self.block_size, self.block_size).swapaxes(1, 2).reshape(H, W)
                     transformed_channels.append(coeffs_img)
 
-                    logging.debug(f"Canal {c} procesado: {patches.shape[0]} bloques")
+                    logging.debug(f"Channel {c} processed: {patches.shape[0]} blocks")
 
                 except Exception as e:
-                    raise ValueError(f"Error procesando canal {c}: {e}")
+                    raise ValueError(f"Error processing channel {c}: {e}")
 
-            # Combinar los canales transformados
+            # Combine the transformed channels
             LBT_img = np.stack(transformed_channels, axis=2)
-            lbt_weights = np.array(lbt_weights, dtype=np.float32)  # Forma: (3, D, D)
+            lbt_weights = np.array(lbt_weights, dtype=np.float32)  # Shape: (3, D, D)
 
-            # Guardar los pesos aprendidos para la decodificación
+            # Save the learned weights for the decoder
             #try:
             #    with open(f"{out_fn}_weights.bin", "wb") as f:
             #        f.write(lbt_weights.tobytes())
             #except IOError as e:
-            #    raise IOError(f"Error al escribir archivo de pesos: {out_fn}_weights.bin: {e}")
+            #    raise IOError(f"Error writing the weights file: {out_fn}_weights.bin: {e}")
             np.savez_compressed(f"{out_fn}_weights.npz", weights=lbt_weights)
 
-            # Reordenar coeficientes en subbandas (agrupar por frecuencia)
+            # Reorder the coefficients in subbands (grouped by frequency)
             try:
                 if args.disable_subbands:
                     decom_img = LBT_img
                 else:
                     decom_img = get_subbands(LBT_img, self.block_size, self.block_size)
             except Exception as e:
-                raise ValueError(f"Error en procesamiento de subbandas: {e}")
+                raise ValueError(f"Error processing the subbands: {e}")
 
-            # Cuantizar los coeficientes para reducir la precisión
+            # Quantize the coefficients
             try:
                 decom_k = self.quantize_decom(decom_img, out_fn)
             except Exception as e:
-                raise ValueError(f"Error en cuantización: {e}")
+                raise ValueError(f"Error in the quantization: {e}")
 
             decom_k += self.offset
 
-            # Verificar y advertir si hay valores fuera de rango
+            # Warn if there are values out of range
             if self.args.debug:
                 if np.max(decom_k) > 255:
                     logging.warning(f"decom_k max={np.max(decom_k)}")
                 if np.min(decom_k) < 0:
                     logging.warning(f"decom_k min={np.min(decom_k)}")
 
-            # Aplicar compresión de entropía (Huffman, zlib, etc.)
+            # Entropy coding (Huffman, zlib, etc.)
             decom_k = decom_k.astype(np.uint8)
             try:
                 decom_k = self.compress(decom_k)
             except Exception as e:
-                raise ValueError(f"Error en compresión de entropía: {e}")
+                raise ValueError(f"Error in the entropy coding: {e}")
 
-            # Escribir el flujo de código comprimido
+            # Write the code-stream
             try:
                 output_size = self.encode_write_fn(decom_k, out_fn)
             except Exception as e:
-                raise IOError(f"Error al escribir archivo codificado: {out_fn}: {e}")
+                raise IOError(f"Error writing the encoded file: {out_fn}: {e}")
 
-            logging.info(f"Codificación completada: tamaño salida = {output_size} bytes")
+            logging.info(f"Encoding completed: output size = {output_size} bytes")
             return output_size
 
         except (FileNotFoundError, IOError, PermissionError, ValueError) as e:
-            logging.error(f"Error en encode_fn: {e}")
+            logging.error(f"Error in encode_fn: {e}")
             raise
         except Exception as e:
-            logging.error(f"Error inesperado en encode_fn: {e}")
+            logging.error(f"Unexpected error in encode_fn: {e}")
             raise
 
     def decode_fn(self, in_fn, out_fn):
         """
-        Decodifica una imagen codificada con LBT.
+        Decodes an image encoded with the KLT.
 
-        Proceso inverso a encode_fn:
-        1. Lee el flujo de código comprimido
-        2. Descomprime
-        3. Deshace la cuantización
-        4. Restaura los bloques desde subbandas
-        5. Aplica transformada inversa LBT para cada canal
-        6. Aplica transformada de color inversa
-        7. Elimina el relleno
-        8. Escribe la imagen decodificada
+        Inverse process of encode_fn:
+        1. Reads the code-stream
+        2. Decompresses it
+        3. Dequantizes
+        4. Restores the blocks from the subbands
+        5. Applies the inverse KLT of each channel
+        6. Applies the inverse color transform
+        7. Removes the padding
+        8. Writes the decoded image
 
-        Parámetros:
-            in_fn: ruta del archivo codificado
-            out_fn: ruta del archivo de salida decodificado
+        Parameters:
+            in_fn: prefix of the encoded files
+            out_fn: file of the decoded image
 
-        Excepciones:
-            FileNotFoundError: Si falta alguno de los archivos necesarios
-            IOError: Si hay problemas al leer o escribir archivos
-            ValueError: Si los datos están dañados o son inválidos
+        Raises:
+            FileNotFoundError: If any of the needed files is missing
+            IOError: If there are problems reading or writing files
+            ValueError: If the data are corrupt or invalid
         """
         logging.debug("trace")
 
         try:
-            # Validar rutas
+            # Check the file names
             if not isinstance(in_fn, str):
-                raise ValueError(f"in_fn debe ser string, recibido: {type(in_fn)}")
+                raise ValueError(f"in_fn must be a string, received: {type(in_fn)}")
             if not isinstance(out_fn, str):
-                raise ValueError(f"out_fn debe ser string, recibido: {type(out_fn)}")
+                raise ValueError(f"out_fn must be a string, received: {type(out_fn)}")
 
-            # Validar que los archivos existen
+            # Check that the files exist
             files_to_check = [in_fn + self.file_extension, f"{in_fn}_shape.bin", f"{in_fn}_weights.npz"]
             for file_path in files_to_check:
                 if not os.path.exists(file_path):
-                    raise FileNotFoundError(f"Archivo necesario no encontrado: {file_path}")
+                    raise FileNotFoundError(f"File not found: {file_path}")
                 if not os.access(file_path, os.R_OK):
-                    raise PermissionError(f"Permiso denegado para leer: {file_path}")
+                    raise PermissionError(f"Permission denied to read: {file_path}")
 
-            # Validar permisos de escritura en directorio de salida
+            # Check the write permissions of the output directory
             out_dir = os.path.dirname(out_fn) or "."
             if not os.access(out_dir, os.W_OK):
-                raise PermissionError(f"Permiso denegado para escribir en: {out_dir}")
+                raise PermissionError(f"Permission denied to write in: {out_dir}")
 
-            # Leer y descomprimir el flujo de código
+            # Read and decompress the code-stream
             try:
                 decom_k = self.decode_read_fn(in_fn)
             except Exception as e:
-                raise IOError(f"Error al leer archivo codificado: {in_fn}: {e}")
+                raise IOError(f"Error reading the encoded file: {in_fn}: {e}")
 
             if decom_k is None or len(decom_k) == 0:
-                raise ValueError(f"Archivo codificado vacío o inválido: {in_fn}")
+                raise ValueError(f"Empty or invalid encoded file: {in_fn}")
 
-            # Leer las dimensiones originales
+            # Read the original dimensions
             try:
                 with open(f"{in_fn}_shape.bin", "rb") as file:
                     data = file.read(12)
                     if len(data) != 12:
-                        raise ValueError("Archivo de dimensiones corrupto (tamaño incorrecto)")
+                        raise ValueError("Corrupt dimensions file (wrong size)")
                     self.original_shape = struct.unpack("iii", data)
             except (IOError, struct.error) as e:
-                raise IOError(f"Error al leer archivo de dimensiones: {in_fn}_shape.bin: {e}")
+                raise IOError(f"Error reading the dimensions file: {in_fn}_shape.bin: {e}")
 
-            logging.debug(f"Dimensiones originales: {self.original_shape}")
+            logging.debug(f"Original dimensions: {self.original_shape}")
 
-            # Leer los pesos aprendidos de la LBT
+            # Read the learned weights of the KLT
             try:
                 dim = self.block_size * self.block_size
                 #with open(f"{in_fn}_weights.bin", "rb") as f:
                 with np.load(f"{in_fn}_weights.npz") as data:
                     weights_data = data['weights']
                     #weights_data = f.read()
-                    expected_size = 3 * dim * dim * 4  # 3 canales, dim x dim, float32 (4 bytes)
+                    expected_size = 3 * dim * dim * 4  # 3 channels, dim x dim, float32 (4 bytes)
                     #if len(weights_data) != expected_size:
-                    #    raise ValueError(f"Archivo de pesos corrupto: tamaño esperado {expected_size}, recibido {len(weights_data)}")
+                    #    raise ValueError(f"Corrupt weights file: expected size {expected_size}, received {len(weights_data)}")
                     lbt_weights = np.frombuffer(weights_data, dtype=np.float32).reshape(3, dim, dim)
             except (IOError, ValueError, struct.error) as e:
-                raise IOError(f"Error al leer archivo de pesos: {in_fn}_weights.npz: {e}")
+                raise IOError(f"Error reading the weights file: {in_fn}_weights.npz: {e}")
 
-            logging.debug(f"Pesos cargados: forma={lbt_weights.shape}")
+            logging.debug(f"Loaded weights: shape={lbt_weights.shape}")
 
-            # Descomprimir el flujo de código
+            # Decompress the code-stream
             try:
                 decom_k = self.decompress(decom_k)
             except Exception as e:
-                raise ValueError(f"Error en descompresión: {e}")
+                raise ValueError(f"Error in the decompression: {e}")
 
             decom_k = decom_k.astype(np.int16)
-            # Revertir el desplazamiento
+            # Remove the offset
             decom_k -= self.offset
 
-            # Deshaceer la cuantización
+            # Dequantize
             try:
                 decom_y = self.dequantize_decom(decom_k, in_fn)
             except Exception as e:
-                raise ValueError(f"Error en desdecuantización: {e}")
+                raise ValueError(f"Error in the dequantization: {e}")
 
-            # Restaurar bloques desde subbandas
+            # Restore the blocks from the subbands
             try:
                 if args.disable_subbands:
                     LBT_img = decom_y
                 else:
                     LBT_img = get_blocks(decom_y, self.block_size, self.block_size)
             except Exception as e:
-                raise ValueError(f"Error restaurando bloques desde subbandas: {e}")
+                raise ValueError(f"Error restoring the blocks from the subbands: {e}")
 
-            # Aplicar transformada inversa LBT
+            # Apply the inverse KLT
             try:
                 H, W, C = LBT_img.shape
                 decoded_channels = []
@@ -764,75 +764,75 @@ class CoDec(CT.CoDec):
                 n_blocks_x = W // self.block_size
 
                 if n_blocks_y <= 0 or n_blocks_x <= 0:
-                    raise ValueError(f"Número de bloques inválido: ({n_blocks_y}, {n_blocks_x})")
+                    raise ValueError(f"Invalid number of blocks: ({n_blocks_y}, {n_blocks_x})")
 
-                # Procesar cada canal de forma independiente
+                # Process each channel independently
                 for c in range(C):
                     channel = LBT_img[:, :, c]
 
-                    # Extraer parches / bloques
+                    # Extract the patches / blocks
                     patches = channel.reshape(n_blocks_y, self.block_size, n_blocks_x, self.block_size).swapaxes(1, 2).reshape(-1, self.block_size, self.block_size)
 
-                    # Configurar LBT con los pesos cargados
+                    # Set the loaded weights
                     lbt = LBT_Autoencoder(self.block_size)
                     lbt.set_weights(lbt_weights[c])
 
-                    # Aplicar transformada inversa LBT
+                    # Apply the inverse KLT
                     rec_patches = lbt.backward(patches)
 
-                    # Remodelar de vuelta a imagen
+                    # Reshape back into an image
                     rec_img = rec_patches.reshape(n_blocks_y, n_blocks_x, self.block_size, self.block_size).swapaxes(1, 2).reshape(H, W)
                     decoded_channels.append(rec_img)
 
-                    logging.debug(f"Canal {c} decodificado")
+                    logging.debug(f"Channel {c} decoded")
 
             except Exception as e:
-                raise ValueError(f"Error en transformada inversa LBT: {e}")
+                raise ValueError(f"Error in the inverse KLT: {e}")
 
-            # Combinar los canales reconstruidos
+            # Combine the reconstructed channels
             CT_y = np.stack(decoded_channels, axis=2)
 
-            # Eliminar el relleno agregado durante la codificación
+            # Remove the padding added when encoding
             try:
                 CT_y = self.remove_padding(CT_y)
             except Exception as e:
-                raise ValueError(f"Error al remover padding: {e}")
+                raise ValueError(f"Error removing the padding: {e}")
 
-            # Aplicar transformada de color inversa (YCoCg -> RGB)
+            # Inverse color transform (YCoCg -> RGB)
             try:
                 y = to_RGB(CT_y)
             except Exception as e:
-                raise ValueError(f"Error en transformada de color inversa: {e}")
+                raise ValueError(f"Error in the inverse color transform: {e}")
 
             y += self.offset
 
-            # Asegurar que los valores están en el rango [0, 255] y convertir a uint8
+            # Clip the values to [0, 255] and convert to uint8
             y = np.clip(y, 0, 255).astype(np.uint8)
 
             if np.any(np.isnan(y)):
-                raise ValueError("Imagen decodificada contiene valores NaN")
+                raise ValueError("The decoded image contains NaN values")
 
-            # Escribir la imagen decodificada
+            # Write the decoded image
             try:
                 output_size = self.decode_write_fn(y, out_fn)
             except Exception as e:
-                raise IOError(f"Error al escribir imagen decodificada: {out_fn}: {e}")
+                raise IOError(f"Error writing the decoded image: {out_fn}: {e}")
 
-            logging.info(f"Decodificación completada: tamaño salida = {output_size} bytes")
+            logging.info(f"Decoding completed: output size = {output_size} bytes")
             return output_size
 
         except (FileNotFoundError, IOError, PermissionError, ValueError) as e:
-            logging.error(f"Error en decode_fn: {e}")
+            logging.error(f"Error in decode_fn: {e}")
             raise
         except Exception as e:
-            logging.error(f"Error inesperado en decode_fn: {e}")
+            logging.error(f"Unexpected error in decode_fn: {e}")
             raise
 
 
     def encode(self, in_fn=None, out_fn=None):
         """
-        Interfaz pública para codificación.
-        Utiliza valores por defecto si no se especifican rutas.
+        Public interface for encoding.
+        Uses default values if no file names are given.
         """
         if in_fn is None:
             in_fn = self.args.original if hasattr(self.args, 'original') and self.args.original != "/docs/original.jpg" else "../docs/Coco1.jpg"
@@ -842,8 +842,8 @@ class CoDec(CT.CoDec):
 
     def decode(self, in_fn=None, out_fn=None):
         """
-        Interfaz pública para decodificación.
-        Utiliza valores por defecto si no se especifican rutas.
+        Public interface for decoding.
+        Uses default values if no file names are given.
         """
         if in_fn is None:
             in_fn = self.args.encoded if hasattr(self.args, 'encoded') and self.args.encoded != "/docs/encoded/" else "../docs/encoded/lbt_encoded"
@@ -852,12 +852,12 @@ class CoDec(CT.CoDec):
         return self.decode_fn(in_fn, out_fn)
 
     def quantize_decom(self, decom, fn="/tmp/encoded"):
-        """Cuantiza los coeficientes descompuestos. fn es el prefijo de
-        los ficheros que usa el cuantificador (por ejemplo, el codebook)."""
+        """Quantizes the decomposed coefficients. fn is the prefix of the
+        files used by the quantizer (for example, the codebook)."""
         return self.quantize_fn(decom, fn)
 
     def dequantize_decom(self, decom_k, fn="/tmp/encoded"):
-        """Deshace la cuantización de los coeficientes."""
+        """Dequantizes the coefficients."""
         return self.dequantize_fn(decom_k, fn)
 
 if __name__ == "__main__":
