@@ -109,6 +109,27 @@ class Huffman_codestream(unittest.TestCase):
         self.assertTrue(np.array_equal(self.codec.decompress(ca), a))
         self.assertTrue(np.array_equal(self.codec.decompress(cb), b))
 
+class Huffman_show_tree(unittest.TestCase):
+    '''The Huffman tree is only printed with --show_tree, when encoding
+    and when decoding (before, it was always printed).'''
+
+    def run_huffman(self, *args):
+        import subprocess
+        p = subprocess.run([sys.executable, "Huffman.py", *args], cwd=SRC, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        return p.stdout
+
+    def test_show_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            iio.imwrite(os.path.join(d, "in.png"), rng.integers(0, 4, size=(8, 8, 3), dtype=np.uint8))
+            enc = os.path.join(d, "enc")
+            self.assertEqual(self.run_huffman("encode", "-o", os.path.join(d, "in.png"), "-e", enc), "")
+            self.assertEqual(self.run_huffman("decode", "-e", enc, "-d", os.path.join(d, "dec.png")), "")
+            tree = self.run_huffman("encode", "-o", os.path.join(d, "in.png"), "-e", enc, "--show_tree")
+            self.assertIn("Node", tree)
+            # The decoder prints the same tree.
+            self.assertEqual(self.run_huffman("decode", "-e", enc, "-d", os.path.join(d, "dec.png"), "--show_tree"), tree)
+
 class CBAHC_codestream(unittest.TestCase):
     '''The shape, the order and the number of bits are in the
     code-stream (before, in /tmp/encoded_adaptive_huffman_tree.pkl.gz).

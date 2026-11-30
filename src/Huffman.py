@@ -15,6 +15,13 @@ import os
 import math
 from huffman_coding import huffman_coding # pip install --ignore-installed "huffman_coding @ git+https://github.com/vicente-gonzalez-ruiz/huffman_coding"
 
+# The Huffman tree is only printed when requested with --show_tree,
+# when encoding and when decoding (before, it was always printed).
+if "--show_tree" not in parser.parser_encode._option_string_actions:
+    parser.parser_encode.add_argument("--show_tree", action="store_true", help="Print the Huffman tree of each compressed image (default: False)", default=False)
+if "--show_tree" not in parser.parser_decode._option_string_actions:
+    parser.parser_decode.add_argument("--show_tree", action="store_true", help="Print the Huffman tree of each decompressed image (default: False)", default=False)
+
 class CoDec(EIC.CoDec):
 
     def __init__(self, args):
@@ -42,7 +49,8 @@ class CoDec(EIC.CoDec):
             codes = {root.value: "0"}
         else:
             codes = huffman_coding.generate_huffman_codes(root, "", {})
-        huffman_coding.print_huffman_tree(root)
+        if getattr(self.args, "show_tree", False):
+            huffman_coding.print_huffman_tree(root)
 
         # Encode the flattened array
         encoded_img = huffman_coding.encode_data(flattened_img, codes)
@@ -66,8 +74,9 @@ class CoDec(EIC.CoDec):
         # Load the shape, the type and the Huffman Tree
         header_length = int(np.frombuffer(compressed_img.read(4), dtype=np.uint32)[0])
         shape, dtype, root = pickle.loads(gzip.decompress(compressed_img.read(header_length)))
-    
-        huffman_coding.print_huffman_tree(root)
+        if getattr(self.args, "show_tree", False):
+            huffman_coding.print_huffman_tree(root)
+
         # Read encoded image data as binary
         encoded_data = bitarray()
         encoded_data.frombytes(compressed_img.read())
