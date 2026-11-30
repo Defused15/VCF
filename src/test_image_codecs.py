@@ -232,6 +232,36 @@ class IO_options(unittest.TestCase):
                                and os.path.getmtime(os.path.join("/tmp", f)) >= start]
                     self.assertEqual(written, [], "files written in /tmp")
 
+class Help(unittest.TestCase):
+    '''"encode -h" and "decode -h" show the options of all the modules
+    of the chain (before, only the ones of the first module).'''
+
+    def help(self, *args):
+        import subprocess
+        p = subprocess.run([sys.executable, *args], cwd=SRC, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        return p.stdout
+
+    def test_encode_help(self):
+        h = self.help("2D-DCT.py", "encode", "-h")
+        for option in ("--block_size_DCT", "--quantizer", "--QSS", "--entropy_image_codec", "--original", "--encoded"):
+            self.assertIn(option, h)
+
+    def test_help_depends_on_the_modules(self):
+        h = self.help("2D-DCT.py", "decode", "-a", "LloydMax", "-f", "gaussian_blur", "-h")
+        for option in ("--min_val", "--max_val", "--filter_size", "--decoded"):
+            self.assertIn(option, h)
+
+    def test_III_help(self):
+        h = self.help("III.py", "encode", "-T", "2D-DWT", "-a", "color-VQ", "-h")
+        for option in ("--number_of_frames", "--levels", "--N_color_clusters", "<prefix>_%04d.png"):
+            self.assertIn(option, h)
+
+    def test_top_level_help(self):
+        h = self.help("III.py", "-h")
+        self.assertIn('Use "III.py encode -h"', h)
+        self.assertIn("subcommands", h)
+
 class Color_VQ_fn(unittest.TestCase):
 
     def setUp(self):

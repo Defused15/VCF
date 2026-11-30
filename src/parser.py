@@ -1,5 +1,18 @@
 '''Parsing of the command line arguments.'''
+import sys
 import argparse
+
+# Each module adds its arguments to these parsers when it is imported,
+# and calls parser.parse_known_args() to know which module to import
+# next (for example, 2D-DCT reads -t to import YCoCg, that reads -a to
+# import deadzone, ...). If the help (-h) were processed in those
+# calls, it would only show the arguments of the modules imported so
+# far. Therefore, the help of the subcommands (encode -h, decode -h)
+# is only processed by main.main(), when all the modules of the chain
+# have been imported (see enable_help()).
+_help_enabled = False
+_HELP = ("-h", "--help")
+_SUBCOMMANDS = ("encode", "decode")
 
 def int_or_str(text):
     '''If text represents an integer, returns an integer.'''
@@ -19,6 +32,23 @@ class CustomArgumentParser(argparse.ArgumentParser):
         # We use *args and **kwargs to catch everything (including 'color')
         # and pass it straight to the original ArgumentParser
         super().__init__(*args, **kwargs)
+
+    def enable_help(self):
+        '''Called by main.main() before the last parsing.'''
+        global _help_enabled
+        _help_enabled = True
+
+    def parse_known_args(self, args=None, namespace=None):
+        if args is None:
+            args = sys.argv[1:]
+        if not _help_enabled:
+            # Postpone the help of the subcommands. The help of the
+            # top-level parser (-h before encode/decode) does not depend
+            # on the modules, and it is shown as usual.
+            sub = next((i for i, a in enumerate(args) if a in _SUBCOMMANDS), None)
+            if sub is not None:
+                args = list(args[:sub + 1]) + [a for a in args[sub + 1:] if a not in _HELP]
+        return super().parse_known_args(args, namespace)
 
     def exit(self, status=0, message=None):
         if message:
@@ -73,9 +103,10 @@ except FileNotFoundError:
 # Main parameter of the arguments parser: "encode" or "decode"
 parser = CustomArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter,
                               exit_on_error=False,
-                              description=description)
+                              description=description,
+                              epilog='Use "%(prog)s encode -h" or "%(prog)s decode -h" to see the options of the encoder or the decoder. They depend on the selected modules: for example, "%(prog)s encode -a LloydMax -h" also shows the options of LloydMax.')
 parser.add_argument("-g", "--debug", action="store_true", help=f"Output debug information")
-subparser = parser.add_subparsers(help="You must specify one of the following subcomands:", dest="subparser_name")
+subparser = parser.add_subparsers(help="You must specify one of the following subcommands:", dest="subparser_name")
 parser_encode = subparser.add_parser("encode", help="Compress data")
 parser_decode = subparser.add_parser("decode", help="Uncompress data")
 parser_encode.set_defaults(func=encode)

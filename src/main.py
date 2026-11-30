@@ -1,5 +1,9 @@
 def main(parser, logging, CoDec):
     #parser.description = __doc__
+    # All the modules have been imported: now the help (-h) shows the
+    # arguments of all of them (see parser.py).
+    if hasattr(parser, "enable_help"):
+        parser.enable_help()
     args = parser.parse_known_args()[0]
     #args = parser.parse_args()
     #print("main", args) # Be careful, you cannot use logging here, because logging is configured below!
