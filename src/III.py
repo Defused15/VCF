@@ -31,9 +31,8 @@ import video_coding as EVC
 import importlib
 import imageio.v3 as iio
 
-DEFAULT_ORIGINAL_PREFIX = "/tmp/original"
-MANIFEST_SUFFIX = "_III.txt"
-FRAME_DIGITS = 4
+DEFAULT_ORIGINAL_PREFIX = EVC.ORIGINAL_PREFIX
+FRAME_DIGITS = EVC.FRAME_DIGITS
 
 # Encoder parser
 parser.parser_encode.add_argument("-T", "--transform", type=str,
@@ -68,86 +67,24 @@ for action in parser.parser_encode._actions:
     if action.dest == "original":
         action.help = f"Prefix of the input sequence of PNG images (default: {DEFAULT_ORIGINAL_PREFIX}). Image i is read from <prefix>_%%0{FRAME_DIGITS}d.png"
     elif action.dest == "encoded":
-        action.help = f"Prefix of the output code-streams (default: {EVC.ENCODE_OUTPUT_PREFIX}). Frame i is written to <prefix>_%%0{FRAME_DIGITS}d*"
+        action.help = f"Prefix of the output code-streams (default: {EVC.ENCODED_PREFIX}). Frame i is written to <prefix>_%%0{FRAME_DIGITS}d*"
 for action in parser.parser_decode._actions:
     if action.dest == "encoded":
-        action.help = f"Prefix of the input code-streams (default: {EVC.DECODE_INPUT_PREFIX})"
+        action.help = f"Prefix of the input code-streams (default: {EVC.ENCODED_PREFIX})"
     elif action.dest == "decoded":
-        action.help = f"Output images (default: {EVC.DECODE_OUTPUT_PREFIX}.png). Frame i is written to <decoded without extension>_%%0{FRAME_DIGITS}d.png"
+        action.help = f"Output images (default: {EVC.DECODED_PREFIX}.png). Frame i is written to <decoded without extension>_%%0{FRAME_DIGITS}d.png"
 
-class III_Error(Exception):
-    '''Errors that stop the III encoder/decoder.'''
+# Errors that stop III (the errors of video_coding.py are also III_Error).
+III_Error = EVC.Error
 
-def frame_name(prefix, i):
-    return f"{prefix}_{i:0{FRAME_DIGITS}d}"
+# Sequence conventions and manifest (shared by the video codecs).
+frame_name = EVC.frame_name
+list_frame_files = EVC.list_frame_files
+remove_frame_files = EVC.remove_frame_files
+read_manifest = EVC.read_manifest
+write_manifest = EVC.write_manifest
 
-def frame_files_regex(prefix):
-    '''Regular expression that matches the basename of any file
-    generated for a frame with prefix <prefix> (for example,
-    encoded_0003.png, encoded_0003_shape.bin, encoded_0003_LL_3.tif or
-    encoded_0003_centroids.npz). Group 1 is the frame index.'''
-    base = re.escape(os.path.basename(prefix))
-    return re.compile(rf"^{base}_(\d{{{FRAME_DIGITS}}})(?:[._].*)?$")
-
-def list_frame_files(prefix):
-    '''Returns {frame_index: [paths]} with the files of <prefix>.'''
-    directory = os.path.dirname(prefix) or "."
-    if not os.path.isdir(directory):
-        raise III_Error(f"Directory {directory} does not exist")
-    regex = frame_files_regex(prefix)
-    frames = {}
-    for fn in os.listdir(directory):
-        m = regex.match(fn)
-        if m:
-            frames.setdefault(int(m.group(1)), []).append(os.path.join(directory, fn))
-    return frames
-
-def remove_frame_files(prefix):
-    '''Removes the files generated for the frames of <prefix> in
-    previous runs, to avoid mixing them with the current ones.'''
-    removed = 0
-    for paths in list_frame_files(prefix).values():
-        for path in paths:
-            os.remove(path)
-            removed += 1
-    if removed:
-        logging.info(f"Removed {removed} old files with prefix {prefix}_")
-
-def original_prefix(fn):
-    '''The prefix of the input sequence. Besides the prefix
-    (/tmp/original), the name of the images can be given as a pattern
-    (/tmp/original_????.png or /tmp/original_%04d.png).'''
-    m = re.match(rf"^(.*)_(?:\?{{{FRAME_DIGITS}}}|%0{FRAME_DIGITS}d)\.png$", fn)
-    return m.group(1) if m else fn
-
-def list_input_images(prefix):
-    '''Returns the sorted indexes of the images <prefix>_NNNN.png.'''
-    directory = os.path.dirname(prefix) or "."
-    if not os.path.isdir(directory):
-        raise III_Error(f"Directory {directory} does not exist")
-    regex = re.compile(rf"^{re.escape(os.path.basename(prefix))}_(\d{{{FRAME_DIGITS}}})\.png$")
-    return sorted(int(m.group(1)) for m in map(regex.match, os.listdir(directory)) if m)
-
-def write_manifest(fn, info):
-    with open(fn, 'w') as f:
-        for key, value in info.items():
-            f.write(f"{key}={value}\n")
-    logging.info(f"Written manifest {fn}")
-
-def read_manifest(fn):
-    if not os.path.exists(fn):
-        raise III_Error(f"Manifest {fn} not found. Run \"III.py encode\" (with the same -e) first")
-    info = {}
-    with open(fn, 'r') as f:
-        for line in f:
-            line = line.rstrip("\n")
-            if "=" in line:
-                key, value = line.split("=", 1)
-                info[key] = value
-    for key in ("N_frames", "height", "width", "transform", "file_extension"):
-        if key not in info:
-            raise III_Error(f"Malformed manifest {fn}: \"{key}\" not found")
-    return info
+MANIFEST_REQUIRED_KEYS = ("N_frames", "height", "width", "transform", "file_extension")
 
 class CoDec(EVC.CoDec):
 
@@ -160,7 +97,7 @@ class CoDec(EVC.CoDec):
         self.transform_codec = transform.CoDec(args)
         logging.info(f"Using {args.transform} codec")
         self.encoded_prefix = args.encoded
-        self.manifest_fn = self.encoded_prefix + MANIFEST_SUFFIX
+        self.manifest_fn = EVC.manifest_name(self.encoded_prefix, "III")
         self.N_frames = 0
 
     def bye(self):
@@ -171,7 +108,7 @@ class CoDec(EVC.CoDec):
         0001, ...) and output one or more files per image depending on
         the selected 2D image encoder.'''
         logging.debug("trace")
-        in_prefix = original_prefix(self.args.original)
+        in_prefix = EVC.sequence_prefix(self.args.original)
         N = self.args.number_of_frames
         if N is not None and (not isinstance(N, int) or N <= 0):
             raise III_Error(f"The number of frames (-N) must be a positive integer (current value: {N})")
@@ -180,7 +117,7 @@ class CoDec(EVC.CoDec):
             raise III_Error(f"Output directory {out_dir} does not exist")
 
         # The input images must be numbered 0000, 0001, ... without gaps.
-        indexes = list_input_images(in_prefix)
+        indexes = EVC.list_sequence_images(in_prefix)
         if not indexes:
             raise III_Error(f"No input images {frame_name(in_prefix, 0)}.png, {frame_name(in_prefix, 1)}.png, ... found")
         N_available = next((i for i, j in enumerate(indexes) if i != j), len(indexes))
@@ -252,7 +189,7 @@ class CoDec(EVC.CoDec):
             raise III_Error(f"Output directory {out_dir} does not exist")
         remove_frame_files(decoded_prefix)
 
-        info = read_manifest(self.manifest_fn)
+        info = read_manifest(self.manifest_fn, MANIFEST_REQUIRED_KEYS, "III.py")
         N_frames = int(info["N_frames"])
         height, width = int(info["height"]), int(info["width"])
 
