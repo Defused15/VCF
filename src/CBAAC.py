@@ -14,6 +14,12 @@ import parser
 import entropy_image_coding as EIC
 from arithmetic_coding.arithmetic_coding import Arithmetic_Coding, Arithmetic_Encoding, Arithmetic_Decoding
 
+# Context order (also when CBAAC is used by other codecs with -c CBAAC).
+default_order = 0
+for _p in (parser.parser_encode, parser.parser_decode):
+    if "--order" not in _p._option_string_actions:
+        _p.add_argument("--order", type=int, help=f"Context order (default: {default_order})", default=default_order)
+
 class AdaptiveModel:
     def __init__(self, num_symbols=256, max_freq=16384):
         self.num_symbols = num_symbols
@@ -98,11 +104,16 @@ class CoDec(EIC.CoDec):
 
     def decompress_fn(self, compressed_bytes, fn):
         buffer = io.BytesIO(compressed_bytes)
-        try:
-            num_dims = np.frombuffer(buffer.read(4), dtype=np.uint32)[0]
-            shape = tuple(np.frombuffer(buffer.read(4 * int(num_dims)), dtype=np.uint32))
-        except:
-            return np.zeros((10,10), dtype=np.uint8)
+        # Before, a corrupt header was hidden by a bare except that
+        # returned a 10x10 black image.
+        header = buffer.read(4)
+        if len(header) < 4:
+            raise ValueError(f"Corrupt CBAAC code-stream: {len(compressed_bytes)} bytes, too short for the header")
+        num_dims = int(np.frombuffer(header, dtype=np.uint32)[0])
+        dims = buffer.read(4 * num_dims)
+        if num_dims == 0 or num_dims > 4 or len(dims) < 4 * num_dims:
+            raise ValueError(f"Corrupt CBAAC code-stream: invalid header (number of dimensions = {num_dims})")
+        shape = tuple(int(d) for d in np.frombuffer(dims, dtype=np.uint32))
 
         num_symbols = int(np.prod(shape))
         bit_stream = bitarray(endian='big')
@@ -158,11 +169,4 @@ class CoDec(EIC.CoDec):
         return self.decompress_fn(compressed_img, fn)
 
 if __name__ == "__main__":
-    try:
-        parser.parser_encode.add_argument('--order', type=int, default=0, help='Context order')
-    except: pass
-    try:
-        parser.parser_decode.add_argument('--order', type=int, default=0, help='Context order')
-    except: pass
-        
     main.main(parser.parser, logging, CoDec)
