@@ -18,7 +18,13 @@ parser.parser_encode.add_argument("-c", "--entropy_image_codec", help=f"Entropy 
 parser.parser_decode.add_argument("-c", "--entropy_image_codec", help=f"Entropy Image Codec (default: {default_EIC})", default=default_EIC)
 
 args = parser.parser.parse_known_args()[0]
-EC = importlib.import_module(args.entropy_image_codec)
+# Names of -c that are not the name of the module of the codec. The
+# zlib codec is z_lib.py because "zlib" is a module of the Python
+# standard library (with -c zlib, that module was imported).
+EIC_ALIASES = {"zlib": "z_lib"}
+EC = importlib.import_module(EIC_ALIASES.get(args.entropy_image_codec, args.entropy_image_codec))
+if not hasattr(EC, "CoDec"):
+    raise ImportError(f"\"{args.entropy_image_codec}\" ({EC.__file__}) is not a VCF entropy codec (it does not define CoDec)")
 
 class CoDec(EC.CoDec):
 

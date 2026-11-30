@@ -178,6 +178,27 @@ class Bare_excepts(unittest.TestCase):
         a = vcf_parser.parser.parse_known_args(["encode", "-c", "CBAAC", "--order", "2"])[0]
         self.assertEqual(CBAAC.CoDec(a).ORDER, 2)
 
+class Entropy_codec_names(unittest.TestCase):
+    '''-c zlib imported the zlib module of the standard library
+    ("module 'zlib' has no attribute 'CoDec'"); the codec is z_lib.py.'''
+
+    def EC(self, name):
+        import subprocess
+        code = f"import sys; sys.argv = ['x', 'encode', '-c', '{name}']; import no_filter; print(no_filter.EC.__name__)"
+        return subprocess.run([sys.executable, "-c", code], cwd=SRC, capture_output=True, text=True)
+
+    def test_zlib(self):
+        for name in ("zlib", "z_lib"):
+            with self.subTest(name=name):
+                p = self.EC(name)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(p.stdout.split()[-1], "z_lib")
+
+    def test_not_an_entropy_codec(self):
+        p = self.EC("json")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("is not a VCF entropy codec", p.stderr)
+
 class Color_VQ_fn(unittest.TestCase):
 
     def setUp(self):
