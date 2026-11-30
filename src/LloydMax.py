@@ -122,7 +122,9 @@ class CoDec(denoiser.CoDec):
             k[..., c] = k_c
         return k
 
-    def quantize(self, img, fn="/tmp/encoded"):
+    def quantize(self, img, fn=None):
+        if fn is None:
+            fn = self.args.encoded # -e (before, always /tmp/encoded)
         return self.quantize_fn(img, fn)
 
     def dequantize_fn(self, k, fn):
@@ -151,7 +153,9 @@ class CoDec(denoiser.CoDec):
             y[..., c] = self.Q.decode(extended_k[..., c])
         return y
 
-    def dequantize(self, k, fn="/tmp/encoded"):
+    def dequantize(self, k, fn=None):
+        if fn is None:
+            fn = self.args.encoded # -e (before, always /tmp/encoded)
         return self.dequantize_fn(k, fn)
 
 if __name__ == "__main__":

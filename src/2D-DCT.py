@@ -372,7 +372,12 @@ class CoDec(CT.CoDec):
         #return rate
         return output_size
 
-    def encode(self, in_fn="/tmp/original.png", out_fn="/tmp/encoded"):
+    def encode(self, in_fn=None, out_fn=None):
+        # By default, -o and -e.
+        if in_fn is None:
+            in_fn = self.args.original
+        if out_fn is None:
+            out_fn = self.args.encoded
         return self.encode_fn(in_fn, out_fn)
 
     def decode_fn(self, in_fn, out_fn):
@@ -468,7 +473,12 @@ class CoDec(CT.CoDec):
         output_size = self.decode_write_fn(y, out_fn)
         return output_size
 
-    def decode(self, in_fn="/tmp/encoded", out_fn="/tmp/decoded.png"):
+    def decode(self, in_fn=None, out_fn=None):
+        # By default, -e and -d.
+        if in_fn is None:
+            in_fn = self.args.encoded
+        if out_fn is None:
+            out_fn = self.args.decoded
         return self.decode_fn(in_fn, out_fn)
 
     def quantize_decom(self, decom, fn="/tmp/encoded"):
