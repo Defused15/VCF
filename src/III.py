@@ -230,6 +230,9 @@ class CoDec(EVC.CoDec):
             self.total_output_size += os.path.getsize(decoded_fn)
         self.N_frames = N_frames
         self.width, self.height = width, height
+        # Used by video_coding.CoDec.bye() to show the BPP and the RMSE.
+        self.decoded_prefix = decoded_prefix
+        self.original_prefix = info.get("original")
         logging.info(f"Decoded {N_frames} frames ({width}x{height})")
         return self.total_output_size
 

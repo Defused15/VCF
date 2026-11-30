@@ -14,7 +14,10 @@ A video is a sequence of PNG images, numbered from 0000:
 
 import os
 import re
+import math
 import logging
+import numpy as np
+import imageio.v3 as iio
 
 # Default prefixes
 ORIGINAL_PREFIX = "/tmp/original"
@@ -112,8 +115,50 @@ def read_manifest(fn, required_keys=(), program="the encoder"):
             raise Error(f"Malformed manifest {fn}: \"{key}\" not found")
     return info
 
+def sequence_rate(encoded_prefix, N_frames, height, width, extra_files=()):
+    '''Bytes and bits/pixel of the code-stream of a sequence: all the
+    files of the frames 0..N_frames-1 (<encoded_prefix>_NNNN*, including
+    the side information of each frame, such as the codebooks) and
+    <extra_files> (files of the whole sequence, such as motion
+    vectors). The manifest is not included.'''
+    frames = list_frame_files(encoded_prefix)
+    files = [p for i in range(N_frames) for p in frames.get(i, [])] + list(extra_files)
+    total_bytes = sum(os.path.getsize(p) for p in files)
+    BPP = total_bytes*8/(N_frames*height*width)
+    return total_bytes, BPP
+
+def sequence_distortion(original_prefix, decoded_prefix, N_frames):
+    '''RMSE between the sequences <original_prefix>_NNNN.png and
+    <decoded_prefix>_NNNN.png: the square root of the mean squared
+    error of all the samples (pixels and components) of all the frames
+    (as RDE.py does for an image). Notice that it is not the mean of
+    the RMSE of the frames. Returns (RMSE, [RMSE of each frame]).'''
+    frame_MSEs = []
+    for i in range(N_frames):
+        x = iio.imread(frame_name(original_prefix, i) + ".png").astype(np.float64)
+        y = iio.imread(frame_name(decoded_prefix, i) + ".png").astype(np.float64)
+        if x.shape != y.shape:
+            raise Error(f"Frame {i}: the original image has shape {x.shape} and the decoded one {y.shape}")
+        frame_MSEs.append(np.mean((x - y)**2))
+    RMSE = math.sqrt(np.mean(frame_MSEs))
+    return RMSE, [math.sqrt(m) for m in frame_MSEs]
+
 class CoDec:
-    '''Base class of the video codecs.'''
+    '''Base class of the video codecs.
+
+    After decoding, bye() shows the rate (BPP) and the distortion
+    (RMSE) of the sequence. For that, the decoder of the video codec
+    must set:
+
+      self.N_frames, self.height, self.width: the decoded sequence.
+      self.encoded_prefix: prefix of the code-stream (-e).
+      self.decoded_prefix: prefix of the decoded images.
+      self.original_prefix: prefix of the original images (usually
+        read from the manifest), or None.
+      self.sequence_files: list of the files of the whole sequence
+        (not of a frame) that are part of the code-stream (by default,
+        none).
+    '''
 
     def __init__(self, args):
         logging.debug("trace")
@@ -123,6 +168,24 @@ class CoDec:
         logging.debug(f"self.encoding = {self.encoding}")
         self.total_input_size = 0
         self.total_output_size = 0
+        self.N_frames = 0
+        self.encoded_prefix = None
+        self.decoded_prefix = None
+        self.original_prefix = None
+        self.sequence_files = []
 
     def bye(self):
         logging.debug("trace")
+        if self.encoding or self.N_frames == 0 or self.decoded_prefix is None:
+            return
+        total_bytes, BPP = sequence_rate(self.encoded_prefix, self.N_frames, self.height, self.width, self.sequence_files)
+        logging.info(f"Rate: {total_bytes} bytes, {BPP:.4f} bits/pixel")
+        if self.original_prefix is None or any(not os.path.isfile(frame_name(self.original_prefix, i) + ".png") for i in range(self.N_frames)):
+            logging.info(f"Distortion: the original images ({self.original_prefix}_NNNN.png) are not available, RMSE not computed")
+            return
+        RMSE, frame_RMSEs = sequence_distortion(self.original_prefix, self.decoded_prefix, self.N_frames)
+        for i, r in enumerate(frame_RMSEs):
+            logging.debug(f"Frame {i}: RMSE = {r:.4f}")
+        logging.info(f"Distortion: RMSE = {RMSE:.4f} (frames: min {min(frame_RMSEs):.4f}, max {max(frame_RMSEs):.4f})")
+        logging.info(f"J = R + D = {BPP + RMSE:.4f}")
+        self.BPP, self.RMSE = BPP, RMSE
