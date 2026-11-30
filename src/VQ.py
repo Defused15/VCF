@@ -23,7 +23,6 @@ parser.parser_decode.add_argument("-f", "--filter", type=parser.int_or_str, help
 
 args = parser.parser.parse_known_args()[0]
 if hasattr(args, "filter"):
-    print("Denoising filter =", args.filter) # Don't delete this!
     denoiser = importlib.import_module(args.filter)
 else:
     # Remember that the filter is only active when decoding. Errors importing the
@@ -35,6 +34,9 @@ class CoDec(denoiser.CoDec):
     def __init__(self, args, min_index_val=0, max_index_val=255):
         logging.debug("trace")
         super().__init__(args)
+        # Before, it was printed (with print()) when this module was imported.
+        if hasattr(args, "filter"):
+            logging.info(f"Denoising filter = {args.filter}")
         logging.debug(f"args = {self.args}")
         self.BS = args.block_size_VQ
         self.N_clusters = args.N_clusters

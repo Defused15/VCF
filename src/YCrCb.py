@@ -32,7 +32,6 @@ class CoDec(Q.CoDec):
         logging.debug("trace")
         img = self.encode_read()
         YCrCb_img = from_RGB(img).astype(np.int16)
-        print(YCrCb_img.dtype)
         # Residues should be centered at zero if deadzone.
         for i in range(YCrCb_img.shape[2]):
              YCrCb_img[..., i] += self.offset[i]
