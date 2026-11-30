@@ -9,7 +9,8 @@ import logging
 import subprocess
 import cv2 as cv # pip install opencv-python
 import main
-import urllib
+import urllib.parse
+import urllib.request
 import math
 import parser
 
@@ -49,16 +50,26 @@ class CoDec:
         logging.debug("trace")
 
     def encode_read_fn(self, fn):
-        '''Read an image.'''
-        try:
-            input_size = os.path.getsize(fn)
-            img = cv.imread(fn, cv.IMREAD_UNCHANGED)
-            img = cv.cvtColor(img, cv.COLOR_BGR2RGB)
-        except:
+        '''Read an image (a local file or a URL).'''
+        # Before, any error reading a local file (a missing file, a
+        # gray-scale or RGBA image, ...) was hidden by a bare except
+        # that tried to read it as a URL ("unknown url type").
+        if len(urllib.parse.urlparse(fn).scheme) > 1: # A URL (not a Windows drive letter)
             req = urllib.request.Request(fn, method='HEAD')
             f = urllib.request.urlopen(req)
-            input_size = int(f.headers['Content-Length'])
+            input_size = int(f.headers.get('Content-Length', 0))
             img = skimage_io.imread(fn) # https://scikit-image.org/docs/stable/api/skimage.io.html#skimage.io.imread
+        else:
+            if not os.path.isfile(fn):
+                raise FileNotFoundError(f"Image {fn} not found")
+            input_size = os.path.getsize(fn)
+            img = cv.imread(fn, cv.IMREAD_UNCHANGED)
+            if img is None:
+                raise ValueError(f"{fn} is not an image that OpenCV can read")
+            if img.ndim == 3 and img.shape[2] == 3:
+                img = cv.cvtColor(img, cv.COLOR_BGR2RGB)
+            elif img.ndim == 3 and img.shape[2] == 4:
+                img = cv.cvtColor(img, cv.COLOR_BGRA2RGBA)
         self.total_input_size += input_size
         logging.debug(f"Read {input_size} bytes from {fn} with shape {img.shape} and type={img.dtype}")
         self.img_shape = img.shape

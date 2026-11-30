@@ -26,6 +26,7 @@ PNG = importlib.import_module("PNG")
 color_VQ = importlib.import_module("color-VQ")
 Huffman = importlib.import_module("Huffman")
 CBAHC = importlib.import_module("CBAHC")
+CBAAC = importlib.import_module("CBAAC")
 args = vcf_parser.parser.parse_known_args()[0]
 sys.argv = _argv
 logging.disable(logging.CRITICAL)
@@ -137,6 +138,45 @@ class CBAHC_codestream(unittest.TestCase):
     def test_more_than_8_bits_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "8-bit"):
             self.codec.compress(np.array([[0, 256]], dtype=np.uint16))
+
+class Bare_excepts(unittest.TestCase):
+    '''Errors that were hidden by bare excepts.'''
+
+    def test_missing_image(self):
+        # Before: "ValueError: unknown url type".
+        with self.assertRaisesRegex(FileNotFoundError, "not found"):
+            PNG.CoDec(args).encode_read_fn("/nonexistent/image.png")
+
+    def test_not_an_image(self):
+        with tempfile.NamedTemporaryFile(suffix=".png") as f:
+            f.write(b"not an image")
+            f.flush()
+            with self.assertRaises(ValueError):
+                PNG.CoDec(args).encode_read_fn(f.name)
+
+    def test_images_are_read_as_RGB(self):
+        with tempfile.TemporaryDirectory() as d:
+            for img in (rng.integers(0, 256, size=(5, 7, 3), dtype=np.uint8),
+                        rng.integers(0, 256, size=(5, 7), dtype=np.uint8),
+                        rng.integers(0, 256, size=(5, 7, 4), dtype=np.uint8)):
+                fn = os.path.join(d, "x.png")
+                iio.imwrite(fn, img)
+                for name in (fn, "file://" + fn):
+                    with self.subTest(shape=img.shape, fn=name):
+                        self.assertTrue(np.array_equal(PNG.CoDec(args).encode_read_fn(name), img))
+
+    def test_CBAAC_corrupt_header(self):
+        # Before: a 10x10 black image.
+        codec = CBAAC.CoDec(args)
+        for data in (b"", b"\x01\x00", b"\x09\x00\x00\x00", b"\x02\x00\x00\x00\x05\x00"):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(ValueError, "Corrupt CBAAC"):
+                    codec.decompress(data)
+
+    def test_CBAAC_order_is_an_argument(self):
+        # Before, --order was only defined when CBAAC.py was run directly.
+        a = vcf_parser.parser.parse_known_args(["encode", "-c", "CBAAC", "--order", "2"])[0]
+        self.assertEqual(CBAAC.CoDec(a).ORDER, 2)
 
 class Color_VQ_fn(unittest.TestCase):
 
