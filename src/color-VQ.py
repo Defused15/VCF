@@ -8,8 +8,6 @@ from sklearn import cluster  # pip install scikit-learn
 import parser
 import importlib
 
-with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
-    f.write(__doc__)
 
 default_N_clusters = 32
 default_filter = "no_filter"

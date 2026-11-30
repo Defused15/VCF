@@ -2,8 +2,6 @@
 
 import logging
 import main
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 import importlib
 import cv2
 import parser

@@ -7,8 +7,6 @@ from bitarray import bitarray
 import logging
 import argparse
 from collections import deque  
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)  
 import main
 import parser
 import entropy_image_coding as EIC

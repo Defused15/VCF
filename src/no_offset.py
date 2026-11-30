@@ -3,8 +3,6 @@
 import logging
 import main
 import importlib
-with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
-    f.write(__doc__)
 import parser
 
 default_quantizer = "deadzone"

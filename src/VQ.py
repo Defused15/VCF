@@ -4,8 +4,6 @@ import os
 import numpy as np
 import logging
 import main
-with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
-    f.write(__doc__)
 import parser
 from sklearn import cluster  # pip install scikit-learn
 

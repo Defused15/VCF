@@ -26,8 +26,6 @@ import re
 import logging
 import numpy as np
 import main
-with open("/tmp/description.txt", 'w') as f:  # Used by parser.py
-    f.write(__doc__)
 import parser
 import video_coding as EVC
 import importlib

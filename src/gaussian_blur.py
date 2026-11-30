@@ -4,8 +4,6 @@ import numpy as np
 import logging
 import parser
 import main
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 #import entropy_image_coding as EIC
 import importlib
 import cv2

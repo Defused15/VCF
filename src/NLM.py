@@ -3,8 +3,6 @@
 
 import numpy as np
 import logging
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
 import parser
 import main
 import importlib

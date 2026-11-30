@@ -257,6 +257,21 @@ class Help(unittest.TestCase):
         for option in ("--number_of_frames", "--levels", "--N_color_clusters", "<prefix>_%04d.png"):
             self.assertIn(option, h)
 
+    def test_description(self):
+        '''The description is the docstring of the program being run
+        (before, it was read from /tmp/description.txt, and some modules
+        showed the description of another one).'''
+        import time
+        start = time.time()
+        for module, description in (("gaussian_blur", "Image blurring using low-pass filtering"),
+                                    ("color-VQ", "Color quantization using Vector Quantization"),
+                                    ("no_spatial_transform", "No spatial transform"),
+                                    ("2D-DCT", "2D Discrete Cosine Transform")):
+            with self.subTest(module=module):
+                self.assertIn(description, " ".join(self.help(f"{module}.py", "-h").split()))
+        fn = "/tmp/description.txt"
+        self.assertFalse(os.path.exists(fn) and os.path.getmtime(fn) >= start, f"{fn} written")
+
     def test_top_level_help(self):
         h = self.help("III.py", "-h")
         self.assertIn('Use "III.py encode -h"', h)

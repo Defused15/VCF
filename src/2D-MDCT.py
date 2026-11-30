@@ -28,11 +28,6 @@ import color_transform_functions # from_RGB() and to_RGB() depend on -t
 from information_theory import distortion
 import main
 
-# Write description before importing parser (parser.py tries to read it)
-os.makedirs("/tmp", exist_ok=True)
-with open("/tmp/description.txt", 'w') as f:
-    f.write(__doc__)
-
 # Use the parser shared by all the VCF modules (a private copy of
 # parser.py would hide the arguments of the other modules, for example
 # the quantizer ones, from the codecs that import 2D-MDCT, such as III).
