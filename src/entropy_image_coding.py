@@ -75,7 +75,13 @@ class CoDec:
         self.img_shape = img.shape
         return img
 
-    def encode_read(self, fn="/tmp/original.png"):
+    # The default file names are the ones given with -o, -e and -d
+    # (before, they were always /tmp/original.png, /tmp/encoded and
+    # /tmp/decoded.png, and many codecs ignored -o, -e and -d).
+
+    def encode_read(self, fn=None):
+        if fn is None:
+            fn = getattr(self.args, "original", ORIGINAL)
         return self.encode_read_fn(fn)
 
     def encode_write_fn(self, codestream, fn):
@@ -89,7 +95,9 @@ class CoDec:
         logging.info(f"Written {output_size} bytes in {fn + self.file_extension}")
         return output_size
 
-    def encode_write(self, codestream, fn="/tmp/encoded"):
+    def encode_write(self, codestream, fn=None):
+        if fn is None:
+            fn = getattr(self.args, "encoded", ENCODED)
         return self.encode_write_fn(codestream, fn)
 
     def __encode(self):
@@ -113,7 +121,9 @@ class CoDec:
         codestream = open(fn + self.file_extension, "rb").read()
         return codestream
 
-    def decode_read(self, fn="/tmp/encoded"):
+    def decode_read(self, fn=None):
+        if fn is None:
+            fn = getattr(self.args, "encoded", ENCODED)
         return self.decode_read_fn(fn)
 
     def decode_write_fn(self, img, fn):
@@ -129,7 +139,9 @@ class CoDec:
         logging.debug(f"Written {output_size} bytes in {fn} with shape {img.shape} and type {img.dtype}")
         return output_size
 
-    def decode_write(self, img, fn="/tmp/decoded.png"):
+    def decode_write(self, img, fn=None):
+        if fn is None:
+            fn = getattr(self.args, "decoded", DECODED)
         return self.decode_write_fn(img, fn)
 
     def __decode(self):

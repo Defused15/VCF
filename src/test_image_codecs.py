@@ -199,6 +199,39 @@ class Entropy_codec_names(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("is not a VCF entropy codec", p.stderr)
 
+class IO_options(unittest.TestCase):
+    '''Every codec reads -o and writes -e (encode), and reads -e and
+    writes -d (decode). Before, many of them always used
+    /tmp/original.png, /tmp/encoded* and /tmp/decoded.png.'''
+
+    CODECS = [["PNG"], ["TIFF"], ["PNM"], ["Huffman"], ["z_lib"], ["CBAAC"], ["CBAHC"],
+              ["no_filter"], ["gaussian_blur"], ["NLM"],
+              ["deadzone"], ["LloydMax"], ["VQ"], ["color-VQ"],
+              ["YCoCg"], ["YCrCb"], ["color-DCT"], ["no_color_transform"],
+              ["2D-DCT"], ["2D-DWT", "-l", "2"], ["2D-KLT"], ["2D-MDCT"], ["no_spatial_transform"]]
+
+    def test_io_options(self):
+        import subprocess, time
+        with tempfile.TemporaryDirectory() as d:
+            x = rng.integers(0, 256, size=(32, 48, 3), dtype=np.uint8)
+            iio.imwrite(os.path.join(d, "in.png"), x)
+            for codec in self.CODECS:
+                name, extra = codec[0], codec[1:]
+                with self.subTest(codec=name):
+                    enc = os.path.join(d, f"{name}_enc")
+                    dec = os.path.join(d, f"{name}_dec.png")
+                    start = time.time()
+                    for cmd in (["encode", "-o", os.path.join(d, "in.png"), "-e", enc],
+                                ["decode", "-e", enc, "-d", dec]):
+                        p = subprocess.run([sys.executable, f"{name}.py", *cmd, *extra], cwd=SRC,
+                                           capture_output=True, text=True)
+                        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+                    self.assertTrue(any(f.startswith(f"{name}_enc") for f in os.listdir(d)))
+                    self.assertEqual(iio.imread(dec).shape[:2], x.shape[:2])
+                    written = [f for f in os.listdir("/tmp") if (f.startswith("encoded") or f == "decoded.png")
+                               and os.path.getmtime(os.path.join("/tmp", f)) >= start]
+                    self.assertEqual(written, [], "files written in /tmp")
+
 class Color_VQ_fn(unittest.TestCase):
 
     def setUp(self):

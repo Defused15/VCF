@@ -102,7 +102,9 @@ class CoDec(denoiser.CoDec):
         logging.debug(f"k.shape={k.shape} k.dtype={k.dtype} max(x)={np.max(k)} min(k)={np.min(k)}")
         return k
 
-    def quantize(self, img, fn="/tmp/encoded"):
+    def quantize(self, img, fn=None):
+        if fn is None:
+            fn = self.args.encoded # -e (before, always /tmp/encoded)
         return self.quantize_fn(img, fn)
 
     def dequantize_fn(self, k, fn):
@@ -117,7 +119,9 @@ class CoDec(denoiser.CoDec):
         logging.debug(f"y.shape={y.shape} y.dtype={y.dtype}")
         return y
 
-    def dequantize(self, k, fn="/tmp/encoded"):
+    def dequantize(self, k, fn=None):
+        if fn is None:
+            fn = self.args.encoded # -e (before, always /tmp/encoded)
         return self.dequantize_fn(k, fn)
 
 if __name__ == "__main__":
