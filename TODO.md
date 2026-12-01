@@ -220,3 +220,4 @@ with `<-e>_`):
 - **Deadzone quantizer and residues.** The residues are centered at zero,
   which is the case for which the deadzone quantizer is designed; the offsets
   that some modules add (128) must be revised for signed inputs.
+ 
