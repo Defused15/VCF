@@ -246,51 +246,6 @@ class CoDec(CT.CoDec):
             resolution_index -= 1
         return decom
 
-    def UNUSED_quantize_decom(self, decom):
-        logging.debug("trace")
-        decom_k = [self.quantize(decom[0])] # LL subband
-        for spatial_resolution in decom[1:]:
-            spatial_resolution_k = []
-            for subband in spatial_resolution:
-                subband_k = self.quantize(subband)
-                spatial_resolution_k.append(subband_k)
-            decom_k.append(tuple(spatial_resolution_k))
-        return decom_k
-
-    def UNUSED_dequantize_decom(self, decom_k):
-        logging.debug("trace")
-        decom_y = [self.dequantize(decom_k[0])]
-        for spatial_resolution_k in decom_k[1:]:
-            spatial_resolution_y = []
-            for subband_k in spatial_resolution_k:
-                subband_y = self.dequantize(subband_k)
-                spatial_resolution_y.append(subband_y)
-            decom_y.append(tuple(spatial_resolution_y))
-        return decom_y
-
-    def UNUSED_quantize(self, subband):
-        '''Quantize the image.'''
-        logging.debug("trace")
-        #k = self.Q.encode(subband)
-        #k = super().quantize(subband)
-        k = subband
-        k += 32768
-        k = k.astype(np.uint16)
-        logging.debug(f"k.shape={k.shape} k.dtype={k.dtype}")
-        return k
-
-    def UNUSED_dequantize(self, k):
-        '''"Dequantize" an image.'''
-        logging.debug("trace")
-        k = k.astype(np.int16)
-        k -= 32768
-        #self.Q = Quantizer(Q_step=QSS, min_val=min_index_val, max_val=max_index_val)
-        #y = self.Q.decode(k)
-        #y = super().dequantize(k)
-        y = k
-        logging.debug(f"y.shape={y.shape} y.dtype={y.dtype}")
-        return y
-
     '''
     def __save_fn(self, img, fn):
         io.imsave(fn, img, check_contrast=False)
