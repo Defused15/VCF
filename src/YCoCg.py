@@ -31,9 +31,12 @@ class CoDec(Q.CoDec):
     def encode(self):
         logging.debug("trace")
         img = self.check_RGB(self.encode_read(), self.args.original)
-        img = img.astype(np.int16)
+        # In float: color_transforms.YCoCg returns an array of the same
+        # type as its input, and with int16 the components were
+        # truncated.
+        img = img.astype(np.float32)
         #img -= self.offset
-        YCoCg_img = from_RGB(img)
+        YCoCg_img = np.rint(from_RGB(img))
         #assert (YCoCg_img < 256).all()
         #assert (YCoCg_img >= 0).all()
         # Residues should be centered at zero if deadzone.
@@ -59,7 +62,7 @@ class CoDec(Q.CoDec):
         k = k.astype(np.int16)
         logging.debug(f"k.shape={k.shape}, k.type={k.dtype}")
         #k -= self.offset
-        YCoCg_y = self.dequantize(k)
+        YCoCg_y = self.dequantize(k).astype(np.float32)
         for i in range(YCoCg_y.shape[2]):
              YCoCg_y[..., i] -= self.offset[i]
         #YCoCg_y = k
@@ -73,7 +76,7 @@ class CoDec(Q.CoDec):
                 logging.warning(f"y[{np.unravel_index(np.argmax(y),y.shape)}]={np.max(y)}")
             if np.min(y) < 0:
                 logging.warning(f"y[{np.unravel_index(np.argmin(y),y.shape)}]={np.min(y)}")
-        y = np.clip(y, 0, 255).astype(np.uint8)
+        y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
         #print(dir(Q.denoiser.CoDec))
         y = Q.denoiser.CoDec.filter(self, y)
         output_size = self.decode_write(y)
