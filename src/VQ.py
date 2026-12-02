@@ -153,7 +153,10 @@ class CoDec(denoiser.CoDec):
         codebook_fn = f"{fn}_centroids.npz"
         self.total_input_size += os.path.getsize(codebook_fn)
         codebook = np.load(file=codebook_fn)
-        centroids = codebook['a']
+        # The centroids are floats: round them (assigning them to the
+        # int16 output below truncated them, biasing the
+        # reconstruction towards 0).
+        centroids = np.rint(codebook['a'])
         img_shape = (labels.shape[0]*self.BS, labels.shape[1]*self.BS, centroids.shape[2])
         _y = np.empty(shape=(labels.shape[0]*self.BS,
                              labels.shape[1]*self.BS,
