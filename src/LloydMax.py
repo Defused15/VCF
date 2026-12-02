@@ -133,6 +133,9 @@ class CoDec(denoiser.CoDec):
                 logging.warning(f"{fn}: component {c} has samples out of [{min_val}, {max_val}] (range [{np.min(extended_img[..., c])}, {np.max(extended_img[..., c])}]), saturated. Use -m and -n to change the range.")
                 k_c = np.clip(k_c, 0, N_bins - 1)
             k[..., c] = k_c
+        if len(img.shape) < 3:
+            # Grayscale: remove the axis added above.
+            k = k[..., 0]
         return k
 
     def quantize(self, img, fn=None):
@@ -171,6 +174,9 @@ class CoDec(denoiser.CoDec):
                 max_val=max_val)
             self.Q.set_representation_levels(centroids)
             y[..., c] = self.Q.decode(extended_k[..., c])
+        if len(k.shape) < 3:
+            # Grayscale: remove the axis added above.
+            y = y[..., 0]
         return y
 
     def dequantize(self, k, fn=None):
