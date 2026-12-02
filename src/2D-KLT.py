@@ -13,6 +13,7 @@ import os
 import parser
 import importlib
 import struct
+import urllib.parse
 import cv2
 
 # Color transforms
@@ -475,13 +476,14 @@ class CoDec(CT.CoDec):
             if not isinstance(out_fn, str):
                 raise ValueError(f"out_fn must be a string, received: {type(out_fn)}")
 
-            # Check that the file exists
-            if not os.path.exists(in_fn):
-                raise FileNotFoundError(f"Input file not found: {in_fn}")
-
-            # Check the read permissions
-            if not os.access(in_fn, os.R_OK):
-                raise PermissionError(f"Permission denied to read: {in_fn}")
+            # Check that the (local) file exists and can be read. URLs
+            # (supported by encode_read_fn(), as in the rest of
+            # transforms) are not checked here.
+            if len(urllib.parse.urlparse(in_fn).scheme) <= 1:
+                if not os.path.exists(in_fn):
+                    raise FileNotFoundError(f"Input file not found: {in_fn}")
+                if not os.access(in_fn, os.R_OK):
+                    raise PermissionError(f"Permission denied to read: {in_fn}")
 
             # Check the write permissions of the output directory
             out_dir = os.path.dirname(out_fn) or "."
