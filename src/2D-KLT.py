@@ -577,6 +577,11 @@ class CoDec(CT.CoDec):
             #except IOError as e:
             #    raise IOError(f"Error writing the weights file: {out_fn}_weights.bin: {e}")
             np.savez_compressed(f"{out_fn}_weights.npz", weights=lbt_weights)
+            # The basis is side information that the decoder needs: it
+            # is part of the code-stream (as the codebook of VQ).
+            weights_size = os.path.getsize(f"{out_fn}_weights.npz")
+            self.total_output_size += weights_size
+            logging.info(f"Written {weights_size} bytes in {out_fn}_weights.npz")
 
             # Reorder the coefficients in subbands (grouped by frequency)
             try:
@@ -615,7 +620,8 @@ class CoDec(CT.CoDec):
             except Exception as e:
                 raise IOError(f"Error writing the encoded file: {out_fn}: {e}")
 
-            logging.info(f"Encoding completed: output size = {output_size} bytes")
+            output_size += weights_size
+            logging.info(f"Encoding completed: output size = {output_size} bytes (including the KLT basis)")
             return output_size
 
         except (FileNotFoundError, IOError, PermissionError, ValueError) as e:
@@ -695,6 +701,7 @@ class CoDec(CT.CoDec):
             try:
                 dim = self.block_size * self.block_size
                 #with open(f"{in_fn}_weights.bin", "rb") as f:
+                self.total_input_size += os.path.getsize(f"{in_fn}_weights.npz")
                 with np.load(f"{in_fn}_weights.npz") as data:
                     weights_data = data['weights']
                     #weights_data = f.read()
