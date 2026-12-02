@@ -25,9 +25,9 @@ default_filter = "no_filter"
 
 #parser.parser_encode.add_argument("-e", "--entropy_image_codec", help=f"Entropy Image Codec (default: {default_EIC})", default=default_EIC)
 #parser.parser_decode.add_argument("-e", "--entropy_image_codec", help=f"Entropy Image Codec (default: {default_EIC})", default=default_EIC)
-parser.parser_encode.add_argument("-q", "--QSS", type=parser.int_or_str, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
+parser.parser_encode.add_argument("-q", "--QSS", type=parser.int_or_float, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
 
-parser.parser_decode.add_argument("-q", "--QSS", type=parser.int_or_str, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
+parser.parser_decode.add_argument("-q", "--QSS", type=parser.int_or_float, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
 parser.parser_decode.add_argument("-f", "--filter", type=parser.int_or_str, help=f"Denoising filter (default: {default_filter})", default=default_filter)
 
 args = parser.parser.parse_known_args()[0]
@@ -90,6 +90,8 @@ class CoDec(denoiser.CoDec):
         y = y_128 #+ 128 
         logging.debug(f"y.shape={y.shape} y.dtype={y.dtype}")        
         y = denoiser.CoDec.filter(self, y)
+        # With a fractional -q the reconstruction is float.
+        y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
         output_size = self.decode_write(y)
         return output_size
     

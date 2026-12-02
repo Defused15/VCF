@@ -21,6 +21,20 @@ def int_or_str(text):
     except ValueError:
         return text
 
+def int_or_float(text):
+    '''Positive number: an integer if text represents an integer
+    (for example, "32"), and a float otherwise (for example, "2.5").'''
+    try:
+        value = int(text)
+    except ValueError:
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"invalid number: '{text}'")
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be > 0: '{text}'")
+    return value
+
 def encode(codec):
     return codec.encode()
 
