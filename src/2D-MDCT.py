@@ -16,9 +16,7 @@ import struct
 import importlib
 import cv2
 import os
-import glob
 from scipy.fftpack import dct, idct
-from PIL import Image
 
 # Import resources from DCT implementation (reused for block processing)
 from DCT2D.block_DCT import analyze_image as space_analyze
@@ -294,78 +292,6 @@ def mdct_synthesize_2d(coeffs, N, extension_mode='symmetric'):
             output[row, :, ch] = mdct_synthesize_1d(output[row, :, ch], N, extension_mode)
 
     return output.astype(np.float32)
-
-
-def calculate_rmse(image1_path, image2_path):
-    """
-    Calculate Root Mean Square Error (RMSE) between two images.
-    """
-    img1 = Image.open(image1_path)
-    img2 = Image.open(image2_path)
-
-    arr1 = np.array(img1, dtype=np.float32)
-    arr2 = np.array(img2, dtype=np.float32)
-
-    if arr1.shape != arr2.shape:
-        logging.warning(f"Image dimensions do not match: {arr1.shape} vs {arr2.shape}")
-        return None, None
-
-    mse = np.mean((arr1 - arr2) ** 2)
-    rmse = np.sqrt(mse)
-    return rmse, arr1.shape
-
-
-def get_file_size(file_path):
-    """
-    Get file size in bytes.
-    """
-    try:
-        return os.path.getsize(file_path)
-    except FileNotFoundError:
-        return 0
-
-
-def calculate_J(original_path, codestream_prefix, decoded_path):
-    """
-    Calculate the Rate/Distortion efficiency (J = R + D).
-
-    Parameters:
-        original_path (str): Path to original image
-        codestream_prefix (str): Prefix for codestream files (without extension)
-        decoded_path (str): Path to decoded image
-
-    Returns:
-        float: J value (R + D), or None if calculation fails
-    """
-    # Calculate RMSE
-    rmse, shape = calculate_rmse(original_path, decoded_path)
-    if rmse is None:
-        return None
-
-    # Calculate codestream size in bytes
-    codestream_pattern = codestream_prefix + '*'
-    codestream_files = glob.glob(codestream_pattern)
-    codestream_bytes = sum(get_file_size(f) for f in codestream_files)
-
-    # Calculate bits per pixel
-    if shape is None:
-        return None
-    number_of_pixels = shape[0] * shape[1]
-    codestream_bpp = (codestream_bytes * 8) / number_of_pixels
-
-    # Calculate J
-    J = codestream_bpp + rmse
-
-    logging.info(f"=== Rate/Distortion Efficiency ===")
-    logging.info(f"Original: {original_path}")
-    logging.info(f"Codestream files: {codestream_files}")
-    logging.info(f"Codestream size: {codestream_bytes} bytes ({codestream_bpp:.2f} bits/pixel)")
-    logging.info(f"Decoded: {decoded_path}")
-    logging.info(f"Image shape: {shape}")
-    logging.info(f"Distortion (RMSE): {rmse:.2f}")
-    logging.info(f"J = R + D = {codestream_bpp:.2f} + {rmse:.2f} = {J:.2f}")
-
-    return J
 
 
 # =============================================================================
@@ -653,12 +579,6 @@ class CoDec(CT.CoDec):
         y += self.offset
         y = np.clip(y, 0, 255).astype(np.uint8)
         output_size = self.decode_write_fn(y, out_fn)
-
-        # Calculate and log J (Rate/Distortion Efficiency)
-        J = calculate_J("/tmp/original.png", in_fn, out_fn)
-        if J is not None:
-            logging.info(f"Rate/Distortion Efficiency: J = {J:.2f}")
-
         return output_size
 
     def decode(self, in_fn=None, out_fn=None):
