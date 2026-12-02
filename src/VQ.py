@@ -77,6 +77,10 @@ class CoDec(denoiser.CoDec):
         the original size is also stored in the codebook file.'''
         logging.debug(f"trace img = {img}")
         logging.debug(f"trace fn = {fn}")
+        if img.ndim == 2:
+            # Grayscale: blocks of BSxBSx1 (the axis is removed in
+            # dequantize_fn(), that sees centroids with 1 component).
+            img = img[..., np.newaxis]
         original_shape = img.shape
         pad_y = (-img.shape[0]) % self.BS
         pad_x = (-img.shape[1]) % self.BS
@@ -174,6 +178,9 @@ class CoDec(denoiser.CoDec):
             # Remove the padding.
             height, width = codebook["shape"]
             _y = _y[:height, :width]
+        if centroids.shape[2] == 1:
+            # Grayscale (see quantize_fn()).
+            _y = _y[..., 0]
         return _y
 
 if __name__ == "__main__":
