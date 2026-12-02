@@ -21,13 +21,20 @@ class CoDec(EIC.CoDec):
         logging.debug(f"img.dtype={img.dtype}")
         assert (img.dtype == np.uint8) or (img.dtype == np.uint16), f"current type = {img.dtype}"
         compressed_img = io.BytesIO()
-        netpbmfile.imwrite(compressed_img, img)  # It is not allowed to use netpbmfile.imwrite(file=compressed_img, data=img)
+        # With uint16 the maximum value is always 65535: before,
+        # netpbmfile used the maximum of the data, and an uint16 image
+        # with values <= 255 was read back as uint8.
+        maxval = 65535 if img.dtype == np.uint16 else 255
+        netpbmfile.imwrite(compressed_img, img, maxval=maxval)  # It is not allowed to use netpbmfile.imwrite(file=compressed_img, data=img)
         return compressed_img
 
     def decompress(self, compressed_img):
         logging.debug(f"trace compressed_img={compressed_img}")
         compressed_img = io.BytesIO(compressed_img)
         img = netpbmfile.imread(compressed_img)
+        # PNM stores 16-bit samples in big-endian (">u2"): return them
+        # in the native byte order, as the rest of codecs.
+        img = img.astype(img.dtype.newbyteorder("="))
         logging.debug(f"img.dtype={img.dtype}")
         return img
 
