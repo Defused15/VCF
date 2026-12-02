@@ -92,6 +92,9 @@ class CoDec(EIC.CoDec):
         num_dims = np.array([len(img.shape)], dtype=np.uint32)
         compressed_img.write(num_dims.tobytes())
         compressed_img.write(shape.tobytes())
+        # The context order is stored in the code-stream (as in CBAHC):
+        # the decoder must use the same one as the encoder.
+        compressed_img.write(np.array([self.ORDER], dtype=np.uint32).tobytes())
 
         logging.info(f"Encoding [Order {self.ORDER}] {len(flat_img)} symbols ...")
         bit_stream = self._encode(flat_img)
@@ -112,13 +115,19 @@ class CoDec(EIC.CoDec):
         if num_dims == 0 or num_dims > 4 or len(dims) < 4 * num_dims:
             raise ValueError(f"Corrupt CBAAC code-stream: invalid header (number of dimensions = {num_dims})")
         shape = tuple(int(d) for d in np.frombuffer(dims, dtype=np.uint32))
+        order_bytes = buffer.read(4)
+        if len(order_bytes) < 4:
+            raise ValueError("Corrupt CBAAC code-stream: missing context order")
+        order = int(np.frombuffer(order_bytes, dtype=np.uint32)[0])
+        if order != self.ORDER:
+            logging.info(f"Using the context order of the code-stream ({order}) instead of --order {self.ORDER}")
 
         num_symbols = int(np.prod(shape))
         bit_stream = bitarray(endian='big')
         bit_stream.frombytes(buffer.read())
 
-        logging.info(f"Decoding [Order {self.ORDER}] {num_symbols} symbols ...")
-        decoded_data = self._decode(bit_stream, num_symbols)
+        logging.info(f"Decoding [Order {order}] {num_symbols} symbols ...")
+        decoded_data = self._decode(bit_stream, num_symbols, order)
 
         return np.array(decoded_data).reshape(shape).astype(np.uint8)
 
@@ -140,21 +149,21 @@ class CoDec(EIC.CoDec):
         encoder.flush(output)
         return output
 
-    def _decode(self, bits, num_symbols):
+    def _decode(self, bits, num_symbols, order):
         decoder = Arithmetic_Decoding()
         decoder.start(bits)
         decoded = bytearray(num_symbols)
-        ctx_manager = ContextManager(order=self.ORDER)
+        ctx_manager = ContextManager(order=order)
         # Historial idéntico al encoder
-        history = deque([0] * self.ORDER, maxlen=self.ORDER if self.ORDER > 0 else 1)
+        history = deque([0] * order, maxlen=order if order > 0 else 1)
         for i in range(num_symbols):
             if i % 10000 == 0: logging.debug(f"Decoded {i}/{num_symbols} symbols")
-            ctx_key = tuple(history) if self.ORDER > 0 else ()
+            ctx_key = tuple(history) if order > 0 else ()
             model = ctx_manager.get_model(ctx_key)
             symbol = decoder.decode_symbol(model)
             decoded[i] = symbol
             model.update(symbol)
-            if self.ORDER > 0:
+            if order > 0:
                 history.append(symbol)
         return decoded
 
