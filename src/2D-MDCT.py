@@ -146,7 +146,14 @@ def mdct_analyze_1d(signal, N, extension_mode='symmetric'):
     Apply MDCT analysis to a 1D signal.
 
     Divides signal into overlapping blocks, applies window, computes MDCT.
-    Uses signal extension at boundaries to minimize border artifacts.
+
+    The L/N blocks cover the samples [-N, L) (the N samples before the
+    signal are an extension of it). The last N samples of the signal
+    are only covered by one block, so mdct_synthesize_1d() does not
+    reconstruct them: they must be padding (see
+    CoDec.pad_and_center_to_multiple_of_block_size()). The extension
+    only changes the coefficients of the first block (the samples
+    [-N, 0) are discarded by the synthesis), not the reconstruction.
 
     Parameters:
         signal (np.ndarray): Input 1D signal.
@@ -237,8 +244,8 @@ def mdct_analyze_2d(img, N, extension_mode='symmetric'):
     """
     Apply 2D MDCT analysis (separable: rows then columns).
 
-    Uses signal extension at image boundaries to minimize border artifacts,
-    which is especially important for large block sizes.
+    See mdct_analyze_1d() (the last N rows and columns are not
+    reconstructed).
 
     Parameters:
         img (np.ndarray): Input image (H x W x C).
@@ -362,9 +369,19 @@ class CoDec(CT.CoDec):
 
     def pad_and_center_to_multiple_of_block_size(self, img):
         """
-        Pad image to multiple of block size, centering the original content.
-        Uses symmetric extension to minimize border artifacts.
-        Extended padding (2*block_size) ensures MDCT has enough context at borders.
+        Pad the image (bottom and right) to a multiple of the block
+        size, with at least block_size extra rows and columns.
+
+        With L samples, mdct_analyze_1d() computes L/N blocks, and the
+        last N samples are only covered by one block: their aliasing is
+        not cancelled and they are not reconstructed. The first N
+        samples are covered by two blocks (the extension of the signal
+        only affects the coefficients of the first block, not the
+        reconstruction). Therefore, only the last N samples must be
+        padding. Before, the image was centered with (at least) N
+        samples of padding on each side, which needed more coefficients
+        (for example, 144x144 instead of 136x136 for a 128x128 image
+        with N=8). Symmetric extension is used to avoid edges.
         """
         logging.debug("trace")
         if img.ndim != 3:
@@ -372,14 +389,12 @@ class CoDec(CT.CoDec):
         self.original_shape = img.shape
         h, w, c = img.shape
 
-        # Calculate target size: multiple of block_size, plus extra for MDCT overlap
-        # Add block_size on each side to ensure proper MDCT context at boundaries
-        extra_pad = self.block_size
-        th = ((h + 2*extra_pad + self.block_size - 1) // self.block_size) * self.block_size
-        tw = ((w + 2*extra_pad + self.block_size - 1) // self.block_size) * self.block_size
+        N = self.block_size
+        th = ((h + N + N - 1) // N) * N
+        tw = ((w + N + N - 1) // N) * N
 
         ph, pw = th - h, tw - w
-        top, left = ph // 2, pw // 2
+        top, left = 0, 0
 
         # Use symmetric padding to reduce border artifacts
         # This mirrors the signal at boundaries, providing smooth continuation
