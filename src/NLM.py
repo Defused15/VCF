@@ -13,7 +13,7 @@ default_templateWindowSize = 7
 default_searchWindowSize = 21
 
 parser.parser_decode.add_argument("-H", "--nlm_h", type=parser.int_or_str, help=f"NLM h parameter (default: {default_h})", default=default_h)
-parser.parser_decode.add_argument("-t", "--nlm_templateWindowSize", type=parser.int_or_str, help=f"NLM templateWindowSize (default: {default_templateWindowSize})", default=default_templateWindowSize)
+parser.parser_decode.add_argument("-W", "--nlm_templateWindowSize", type=parser.int_or_str, help=f"NLM templateWindowSize (default: {default_templateWindowSize})", default=default_templateWindowSize)
 parser.parser_decode.add_argument("-s", "--nlm_searchWindowSize", type=parser.int_or_str, help=f"NLM searchWindowSize (default: {default_searchWindowSize})", default=default_searchWindowSize)
 import no_filter
 
@@ -42,6 +42,11 @@ class CoDec(no_filter.CoDec):
         h = int(self.args.nlm_h)
         templateWS = int(self.args.nlm_templateWindowSize)
         searchWS = int(self.args.nlm_searchWindowSize)
+
+        # OpenCV's NLM only accepts 8-bit images, and in the transform
+        # chains (2D-DCT, 2D-DWT, ...) the filter receives the
+        # reconstruction as float.
+        img = np.clip(np.rint(img), 0, 255).astype(np.uint8)
 
         if len(img.shape) == 2:
             # Grayscale
