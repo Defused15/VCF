@@ -35,7 +35,7 @@ class CoDec(EIC.CoDec):
             compressed_img.write(buf.tobytes())
         else:
             # https://imageio.readthedocs.io/en/stable/examples.html#writing-to-bytes-encoding
-            iio.imwrite(compressed_img, img, plugin="pillow", extension=".png")
+            iio.imwrite(compressed_img, img, plugin="pillow", extension=".png", compress_level=COMPRESSION_LEVEL)
         return compressed_img
 
     def compress(self, img, fn="/tmp/encoded"):
