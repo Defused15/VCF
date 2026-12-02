@@ -45,7 +45,8 @@ class CoDec(Q.CoDec):
         # Transform the image. Coefficients are floats ideally (for
         # the DCT) with mean 0.
         #
-        coefs = from_RGB(img).astype(np.int16)
+        # Round (instead of truncate) the coefficients to integers.
+        coefs = np.rint(from_RGB(img)).astype(np.int16)
         for i in range(coefs.shape[2]):
              coefs[..., i] += self.offset[i]
 
@@ -108,7 +109,13 @@ class CoDec(Q.CoDec):
         # Dequantize the indexes.
         #
         logging.debug(f"Input to dequantizer with range [{np.min(k)}, {np.max(k)}]")
-        coefs = self.dequantize(k).astype(np.int16)
+        # Keep the dequantized coefficients (and the inverse transform)
+        # in float: to_RGB() returns an array of the same type as its
+        # input, and with int16 the reconstruction was truncated.
+        # The indexes were written as uint16 (the negative ones of
+        # deadzone in two's complement): restore their sign first.
+        k = k.astype(np.uint16).view(np.int16)
+        coefs = self.dequantize(k).astype(np.float32)
         for i in range(coefs.shape[2]):
              coefs[..., i] -= self.offset[i]
 
@@ -130,7 +137,7 @@ class CoDec(Q.CoDec):
         # Write the image.
         #
         logging.debug(f"Input to entropy decoder with range [{np.min(y)}, {np.max(y)}]")
-        y = np.clip(y, 0, 255).astype(np.uint8)
+        y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
         y = Q.denoiser.CoDec.filter(self, y)
         output_size = self.decode_write(y)
         return output_size
