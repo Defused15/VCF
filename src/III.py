@@ -94,6 +94,13 @@ class CoDec(EVC.CoDec):
         for method in ("encode_fn", "decode_fn"):
             if not hasattr(transform.CoDec, method):
                 raise III_Error(f"The 2D codec {args.transform} does not implement {method}(in_fn, out_fn), required by III")
+        # The RD-optimization of the block size of 2D-DCT (-L) reads
+        # the image -o when the codec is created, but in III -o is the
+        # prefix of the sequence (and the optimal block size would be
+        # different for each frame, without being signaled to the
+        # decoder). Before, this crashed with a FileNotFoundError.
+        if getattr(args, "Lambda", None) is not None and args.subparser_name == "encode":
+            raise III_Error(f"-L (block size optimization) is not supported by III: use -B to select the block size of {args.transform}")
         self.transform_codec = transform.CoDec(args)
         logging.info(f"Using {args.transform} codec")
         self.encoded_prefix = args.encoded
