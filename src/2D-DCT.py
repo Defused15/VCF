@@ -282,7 +282,7 @@ class CoDec(CT.CoDec):
         #
         # Compress in memory.
         #
-        decom_k = decom_k.astype(np.uint8)
+        decom_k = self.to_unsigned(decom_k, np.uint8, out_fn)
         #print("----------_", decom_k, decom_k.shape)
         #decom_k = np.clip(decom_k, 0, 255).astype(np.uint8)
         decom_k = self.compress(decom_k)
@@ -324,7 +324,7 @@ class CoDec(CT.CoDec):
         #
         # Restore original range of the quantization indexes.
         #
-        decom_k = decom_k.astype(np.int16)
+        decom_k = decom_k.astype(np.int32)
         #print("----------_", decom_k, decom_k.shape)
         #subband_y_size = int(decom_k.shape[0]/self.block_size)
         #subband_x_size = int(decom_k.shape[1]/self.block_size)
@@ -496,7 +496,7 @@ class CoDec(CT.CoDec):
                 logging.warning(f"decom_k[{np.unravel_index(np.argmax(decom_k),decom_k.shape)}]={np.max(decom_k)}")
             if np.min(decom_k) < 0:
                 logging.warning(f"decom_k[{np.unravel_index(np.argmin(decom_k),decom_k.shape)}]={np.min(decom_k)}")
-            decom_k_bytes = self.compress(decom_k.astype(np.uint8))
+            decom_k_bytes = self.compress(self.to_unsigned(decom_k))
             decom_k_bytes.seek(0)
             rate = len(decom_k_bytes.read())
             decom_k -= self.offset

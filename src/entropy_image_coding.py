@@ -49,6 +49,24 @@ class CoDec:
     def bye(self):
         logging.debug("trace")
 
+    def to_unsigned(self, x, dtype=np.uint8, fn=""):
+        '''Converts the (shifted) quantization indexes <x> to the
+        smallest unsigned type, starting at <dtype>, that can represent
+        them. A direct astype(np.uint8) wraps around silently the
+        indexes out of [0, 255] (for example, with a small -q or with
+        VQ and more than 256 clusters). The decoders read any unsigned
+        type. Values out of [0, 65535] are saturated (with a
+        warning).'''
+        min_val, max_val = np.min(x), np.max(x)
+        if dtype == np.uint8 and min_val >= 0 and max_val <= 255:
+            return x.astype(np.uint8)
+        if min_val < 0 or max_val > 65535:
+            logging.warning(f"{fn}: indexes out of [0, 65535] (range [{min_val}, {max_val}]), saturated")
+            x = np.clip(x, 0, 65535)
+        elif dtype == np.uint8:
+            logging.info(f"{fn}: indexes out of [0, 255] (range [{min_val}, {max_val}]), using 16 bits")
+        return x.astype(np.uint16)
+
     def encode_read_fn(self, fn):
         '''Read an image (a local file or a URL).'''
         # Before, any error reading a local file (a missing file, a

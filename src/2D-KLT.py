@@ -596,7 +596,7 @@ class CoDec(CT.CoDec):
                     logging.warning(f"decom_k min={np.min(decom_k)}")
 
             # Entropy coding (Huffman, zlib, etc.)
-            decom_k = decom_k.astype(np.uint8)
+            decom_k = self.to_unsigned(decom_k, np.uint8, out_fn)
             try:
                 decom_k = self.compress(decom_k)
             except Exception as e:
@@ -706,7 +706,7 @@ class CoDec(CT.CoDec):
             except Exception as e:
                 raise ValueError(f"Error in the decompression: {e}")
 
-            decom_k = decom_k.astype(np.int16)
+            decom_k = decom_k.astype(np.int32)
             # Remove the offset
             decom_k -= self.offset
 

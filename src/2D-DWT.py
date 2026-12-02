@@ -160,24 +160,6 @@ class CoDec(CT.CoDec):
             resolution_index -= 1
         return decom_y
 
-    def to_unsigned(self, subband, dtype, fn):
-        '''Converts the (shifted) indexes of a subband to the smallest
-        unsigned type, starting at <dtype>, that can represent them.
-        Before, the high-frequency subbands were always converted to
-        uint8, and indexes larger than 255 (for example, VQ with more
-        than 128 clusters) overflowed silently. The decoder reads any
-        unsigned type. Values out of [0, 65535] are saturated (with a
-        warning).'''
-        min_val, max_val = np.min(subband), np.max(subband)
-        if dtype == np.uint8 and min_val >= 0 and max_val <= 255:
-            return subband.astype(np.uint8)
-        if min_val < 0 or max_val > 65535:
-            logging.warning(f"{fn}: indexes out of [0, 65535] (range [{min_val}, {max_val}]), saturated")
-            subband = np.clip(subband, 0, 65535)
-        elif dtype == np.uint8:
-            logging.info(f"{fn}: indexes out of [0, 255] (range [{min_val}, {max_val}]), using 16 bits")
-        return subband.astype(np.uint16)
-
     def write_decom_fn(self, decom, fn):
         logging.debug("trace")
         logging.debug(f"decom = {decom}")
@@ -226,7 +208,7 @@ class CoDec(CT.CoDec):
         fn_subband = f"{fn}_LL_{self.levels}"
         LL = self.decode_read_fn(fn_subband)
         #LL = self.decompress_fn(LL, fn).astype(np.int16)
-        LL = self.decompress(LL).astype(np.int16)
+        LL = self.decompress(LL).astype(np.int32)
         LL -= 128
         #LL = self.decompress(LL).astype(np.uint16)
         decom = [LL]
@@ -239,7 +221,7 @@ class CoDec(CT.CoDec):
                 fn_subband = f"{fn}_{subband_name}_{resolution_index}"
                 subband = self.decode_read_fn(fn_subband)
                 #subband = self.decompress_fn(subband, fn).astype(np.int16)
-                subband = self.decompress(subband).astype(np.int16)
+                subband = self.decompress(subband).astype(np.int32)
                 subband -= 128
                 spatial_resolution.append(subband)
             decom.append(tuple(spatial_resolution))
