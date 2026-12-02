@@ -565,6 +565,8 @@ class CoDec(CT.CoDec):
             if np.min(y) < 0:
                 logging.warning(f"y[{np.unravel_index(np.argmin(y),y.shape)}]={np.min(y)}")
 
+        y = CT.CoDec.filter(self, y)
+
         #
         # Write the image.
         #

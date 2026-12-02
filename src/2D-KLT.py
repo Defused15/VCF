@@ -776,6 +776,9 @@ class CoDec(CT.CoDec):
 
             y += self.offset
 
+            # Decoding filter (-f), as in 2D-DCT.
+            y = CT.CoDec.filter(self, y)
+
             # Clip the values to [0, 255] and convert to uint8
             y = np.clip(y, 0, 255).astype(np.uint8)
 
