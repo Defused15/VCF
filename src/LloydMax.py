@@ -20,17 +20,19 @@ import importlib
 default_QSS = 32
 #default_EIC = "PNG"
 default_filter = "no_filter"
-default_min_val = 0
-default_max_val = 255
+# By default (None), the range of the quantizer is the range of the data
+# that is quantized (each component of each image or subband).
+default_min_val = None
+default_max_val = None
 
 parser.parser_encode.add_argument("-q", "--QSS", type=parser.int_or_str, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
-parser.parser_encode.add_argument("-m", "--min_val", type=parser.int_or_str, help=f"Default min_val (default: {default_min_val})", default=default_min_val)
-parser.parser_encode.add_argument("-n", "--max_val", type=parser.int_or_str, help=f"Default max_val (default: {default_max_val})", default=default_max_val)
+parser.parser_encode.add_argument("-m", "--min_val", type=int, help="Minimum value of the input of the quantizer (default: the minimum of the data)", default=default_min_val)
+parser.parser_encode.add_argument("-n", "--max_val", type=int, help="Maximum value of the input of the quantizer (default: the maximum of the data)", default=default_max_val)
 
 parser.parser_decode.add_argument("-q", "--QSS", type=parser.int_or_str, help=f"Quantization step size (default: {default_QSS})", default=default_QSS)
 parser.parser_decode.add_argument("-f", "--filter", type=parser.int_or_str, help=f"Denoising filter (default: {default_filter})", default=default_filter)
-parser.parser_decode.add_argument("-m", "--min_val", type=parser.int_or_str, help=f"Default min_val (default: {default_min_val})", default=default_min_val)
-parser.parser_decode.add_argument("-n", "--max_val", type=parser.int_or_str, help=f"Default max_val (default: {default_max_val})", default=default_max_val)
+parser.parser_decode.add_argument("-m", "--min_val", type=int, help="Minimum value of the input of the quantizer (default: the minimum of the data)", default=default_min_val)
+parser.parser_decode.add_argument("-n", "--max_val", type=int, help="Maximum value of the input of the quantizer (default: the maximum of the data)", default=default_max_val)
 
 args = parser.parser.parse_known_args()[0]
 if hasattr(args, "filter"):
@@ -92,8 +94,17 @@ class CoDec(denoiser.CoDec):
         logging.debug(f"trace img={img}")
         logging.debug(f"trace fn={fn}")
         QSS = self.args.QSS
+        # Before, the default range was always [0, 255]: the
+        # coefficients of the spatial transforms (signed, and with a
+        # larger range) were saturated, and the distortion was huge.
         min_val = self.args.min_val
+        if min_val is None:
+            min_val = int(np.floor(np.min(img)))
         max_val = self.args.max_val
+        if max_val is None:
+            max_val = int(np.ceil(np.max(img)))
+        if max_val <= min_val:
+            max_val = min_val + 1
         logging.info(f"QSS = {QSS}")
         with open(f"{fn}_params.txt", 'w') as f:
             f.write(f"{QSS}\n")
@@ -110,7 +121,9 @@ class CoDec(denoiser.CoDec):
             histogram_img, bin_edges_img = np.histogram(
                 extended_img[..., c],
                 bins=(max_val - min_val + 1),
-                range=(min_val, max_val))
+                # One bin per integer value of [min_val, max_val]
+                # (before, the bins were narrower than 1).
+                range=(min_val, max_val + 1))
             logging.info(f"histogram = {histogram_img}")
             histogram_img += 1 # Bins cannot be zero
             self.Q = Quantizer(
