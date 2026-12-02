@@ -170,7 +170,11 @@ class CoDec:
         try:
             skimage_io.imsave(fn, img)
         except Exception as e:
+            # Before, the exception was only logged, and the size of an
+            # old file with the same name (or a FileNotFoundError) was
+            # reported as if the image had been written.
             logging.error(f"Exception \"{e}\" saving image {fn} with shape {img.shape} and type {img.dtype}")
+            raise
         self.img_shape = img.shape
         output_size = os.path.getsize(fn)
         self.total_output_size += output_size
