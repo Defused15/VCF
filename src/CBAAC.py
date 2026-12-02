@@ -51,14 +51,18 @@ class AdaptiveModel:
         return -1, 0, 0
 
 class ContextManager:
-    def __init__(self, order=0):
+    def __init__(self, order=0, num_symbols=256):
         self.order = order
+        self.num_symbols = num_symbols
+        # The total of the frequencies must be larger than the size of
+        # the alphabet (that can be larger than 256, see dense_symbols()).
+        self.max_freq = max(16384, 4 * num_symbols)
         # Usamos un DICCIONARIO para almacenar solo los contextos que existen.
         # Key: Tupla con los símbolos anteriores (ej: (128, 255))
         # Value: Instancia de AdaptiveModel
         self.models = {}
         
-        self.fallback_model = AdaptiveModel() 
+        self.fallback_model = AdaptiveModel(num_symbols, self.max_freq)
         if self.order == 0:
             self.models[()] = self.fallback_model
 
@@ -68,7 +72,7 @@ class ContextManager:
         
         if history_key not in self.models:
             # Si es la primera vez que vemos este contexto, creamos un modelo nuevo
-            self.models[history_key] = AdaptiveModel()
+            self.models[history_key] = AdaptiveModel(self.num_symbols, self.max_freq)
             
         return self.models[history_key]
 
@@ -84,9 +88,11 @@ class CoDec(EIC.CoDec):
 
     def compress_fn(self, img, fn):
         compressed_img = io.BytesIO()
-        flat_img = img.flatten().astype(np.int32)
-        if flat_img.size and (flat_img.min() < 0 or flat_img.max() > 255):
-            raise ValueError(f"CBAAC only codes 8-bit symbols (range [0, 255]), but the input has range [{flat_img.min()}, {flat_img.max()}]")
+        # Dense alphabet: the different values of the image (8 or 16
+        # bits). Before, the alphabet was always of 8 bits, and the
+        # 16-bit indexes of the transforms could not be coded.
+        flat_img, self.num_symbols, symbols_header = EIC.dense_symbols(img)
+        self.num_symbols = max(1, self.num_symbols)
         
         shape = np.array(img.shape, dtype=np.uint32)
         num_dims = np.array([len(img.shape)], dtype=np.uint32)
@@ -95,6 +101,7 @@ class CoDec(EIC.CoDec):
         # The context order is stored in the code-stream (as in CBAHC):
         # the decoder must use the same one as the encoder.
         compressed_img.write(np.array([self.ORDER], dtype=np.uint32).tobytes())
+        compressed_img.write(symbols_header)
 
         logging.info(f"Encoding [Order {self.ORDER}] {len(flat_img)} symbols ...")
         bit_stream = self._encode(flat_img)
@@ -121,6 +128,8 @@ class CoDec(EIC.CoDec):
         order = int(np.frombuffer(order_bytes, dtype=np.uint32)[0])
         if order != self.ORDER:
             logging.info(f"Using the context order of the code-stream ({order}) instead of --order {self.ORDER}")
+        values = EIC.read_dense_symbols_header(buffer)
+        self.num_symbols = max(1, len(values))
 
         num_symbols = int(np.prod(shape))
         bit_stream = bitarray(endian='big')
@@ -129,12 +138,12 @@ class CoDec(EIC.CoDec):
         logging.info(f"Decoding [Order {order}] {num_symbols} symbols ...")
         decoded_data = self._decode(bit_stream, num_symbols, order)
 
-        return np.array(decoded_data).reshape(shape).astype(np.uint8)
+        return values[decoded_data.astype(np.int64)].reshape(shape) if num_symbols else np.zeros(shape, dtype=values.dtype)
 
     def _encode(self, data):
         encoder = Arithmetic_Encoding()
         output = bitarray(endian='big')
-        ctx_manager = ContextManager(order=self.ORDER)
+        ctx_manager = ContextManager(order=self.ORDER, num_symbols=self.num_symbols)
         # Inicializamos con ceros 
         history = deque([0] * self.ORDER, maxlen=self.ORDER if self.ORDER > 0 else 1)
         for i, symbol in enumerate(data):
@@ -152,8 +161,8 @@ class CoDec(EIC.CoDec):
     def _decode(self, bits, num_symbols, order):
         decoder = Arithmetic_Decoding()
         decoder.start(bits)
-        decoded = bytearray(num_symbols)
-        ctx_manager = ContextManager(order=order)
+        decoded = np.zeros(num_symbols, dtype=np.uint32)
+        ctx_manager = ContextManager(order=order, num_symbols=self.num_symbols)
         # Historial idéntico al encoder
         history = deque([0] * order, maxlen=order if order > 0 else 1)
         for i in range(num_symbols):

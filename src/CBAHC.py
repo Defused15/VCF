@@ -121,11 +121,11 @@ class _ContextModel:
     El contexto son los N símbolos anteriores (N = order).
     Usa suavizado de Laplace: todos los símbolos empiezan con frecuencia 1.
     """
-    PAD = 256  # relleno inicial del contexto
-
     def __init__(self, order: int, alphabet_size: int = 256) -> None:
         if order < 0:
             raise ValueError("order must be >= 0")
+        # Relleno inicial del contexto: un valor fuera del alfabeto.
+        self.PAD = alphabet_size
         self.order = order  # Número de símbolos previos que forman el contexto
         self.alphabet = list(range(alphabet_size))  # Alfabeto de símbolos (0-255)
         self._base = {s: 1 for s in self.alphabet}  # Suavizado: todos empiezan con frec=1
@@ -176,13 +176,16 @@ class CoDec(EIC.CoDec):
         logging.debug(f"trace img.shape={img.shape}, dtype={img.dtype}")
         compressed_img = io.BytesIO()
 
-        # Aplanar imagen a bytes (el alfabeto es de 8 bits)
-        if img.size and (np.min(img) < 0 or np.max(img) > 255):
-            raise ValueError(f"CBAHC only codes 8-bit symbols (range [0, 255]), but the input has range [{np.min(img)}, {np.max(img)}]")
-        flattened = img.flatten().astype(np.uint8).tolist()
+        # Alfabeto denso: los valores distintos de la imagen (8 o 16
+        # bits). Antes el alfabeto era siempre de 8 bits y fallaba con
+        # los índices de 16 bits de las transformadas.
+        flattened, alphabet_size, symbols_header = EIC.dense_symbols(img)
+        # Al menos 2 símbolos: un árbol de Huffman de una sola hoja no
+        # tiene códigos (el símbolo de más nunca aparece).
+        alphabet_size = max(2, alphabet_size)
 
         # Creamos el modelo adaptativo
-        model = _ContextModel(order=self.order, alphabet_size=256)
+        model = _ContextModel(order=self.order, alphabet_size=alphabet_size)
         ctx_list = model.ctx_init()  # Inicializamos el contexto
 
         out_bits = bitarray(endian="big")  # Aquí guardamos todos los bits codificados
@@ -214,6 +217,7 @@ class CoDec(EIC.CoDec):
         # espaciales llaman a compress() sin fn, por lo que todas las
         # subbandas (2D-DWT) y frames (III) compartían el mismo fichero.
         compressed_img.write(_header(img.shape, self.order, len(out_bits)))
+        compressed_img.write(symbols_header)
         compressed_img.write(out_bits.tobytes())
         logging.info(f"Encoded {len(flattened)} symbols in {len(out_bits)} bits")
 
@@ -227,6 +231,7 @@ class CoDec(EIC.CoDec):
 
         # Cargar la cabecera (ver compress_fn())
         shape, order, nbits = _read_header(compressed_img)
+        values = EIC.read_dense_symbols_header(compressed_img)
 
         # Cargar y recortar padding
         bits = bitarray(endian="big")
@@ -239,7 +244,7 @@ class CoDec(EIC.CoDec):
         total_symbols = int(math.prod(shape))  # Cuántos píxeles tenemos que decodificar
 
         # Creamos el mismo modelo que en la codificación
-        model = _ContextModel(order=order, alphabet_size=256)
+        model = _ContextModel(order=order, alphabet_size=max(2, len(values)))
         ctx_list = model.ctx_init()
 
         decoded = []
@@ -265,7 +270,7 @@ class CoDec(EIC.CoDec):
                 ctx_list.append(sym)
 
         # Reconstruimos la imagen con las dimensiones originales
-        img = np.array(decoded, dtype=np.uint8).reshape(shape)
+        img = values[np.array(decoded, dtype=np.int64)].reshape(shape) if decoded else np.zeros(shape, dtype=values.dtype)
         return img
 
     def decompress(self, compressed_img, fn="/tmp/encoded"):

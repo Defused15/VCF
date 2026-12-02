@@ -157,9 +157,29 @@ class CBAHC_codestream(unittest.TestCase):
         self.assertTrue(np.array_equal(self.codec.decompress(ca), a))
         self.assertTrue(np.array_equal(self.codec.decompress(cb), b))
 
-    def test_more_than_8_bits_is_an_error(self):
-        with self.assertRaisesRegex(ValueError, "8-bit"):
-            self.codec.compress(np.array([[0, 256]], dtype=np.uint16))
+    def test_16_bit_symbols(self):
+        '''16-bit symbols (for example, the indexes of the color
+        transforms) are coded with a dense alphabet (before, an
+        error), and the type is kept.'''
+        for codec in (self.codec, CBAAC.CoDec(args)):
+            for order in (0, 1):
+                codec.order = codec.ORDER = order
+                for img in (np.array([[0, 256], [65535, 256]], dtype=np.uint16),
+                            rng.integers(0, 3000, size=(5, 6, 3)).astype(np.uint16)):
+                    with self.subTest(codec=type(codec).__module__, order=order, shape=img.shape):
+                        cb = self.codec_bytes(codec, img)
+                        y = codec.decompress(cb)
+                        self.assertEqual(y.dtype, img.dtype)
+                        self.assertTrue(np.array_equal(y, img))
+
+    def test_more_than_16_bits_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "16-bit"):
+            self.codec.compress(np.array([[0, 70000]], dtype=np.uint32))
+
+    @staticmethod
+    def codec_bytes(codec, img):
+        cb = codec.compress(img)
+        return cb.getvalue() if hasattr(cb, "getvalue") else cb
 
 class Bare_excepts(unittest.TestCase):
     '''Errors that were hidden by bare excepts.'''

@@ -29,6 +29,35 @@ parser.parser_encode.add_argument("-e", "--encoded", type=parser.int_or_str, hel
 parser.parser_decode.add_argument("-e", "--encoded", type=parser.int_or_str, help=f"Input code-stream (default: {ENCODED})", default=f"{ENCODED}")
 parser.parser_decode.add_argument("-d", "--decoded", type=parser.int_or_str, help=f"Output image (default: {DECODED})", default=f"{DECODED}")    
 
+def dense_symbols(img):
+    '''Maps the samples of <img> (uint8 or uint16) to a dense alphabet
+    0..N-1, where N is the number of different values. Returns the
+    symbols (a flat list), N, and a header (bytes) with the type of <img>
+    and the table of values, that read_dense_symbols_header() reads.
+    Used by the context-based codecs (CBAHC, CBAAC), whose alphabet
+    was limited to 8 bits, although the spatial and color transforms
+    generate 16-bit indexes.'''
+    if img.dtype not in (np.uint8, np.uint16):
+        if img.size and (np.min(img) < 0 or np.max(img) > 65535):
+            raise ValueError(f"Only 8 and 16-bit unsigned samples can be coded (range [{np.min(img)}, {np.max(img)}])")
+        img = img.astype(np.uint16)
+    values, symbols = np.unique(img.reshape(-1), return_inverse=True)
+    header = (np.array([8 if img.dtype == np.uint8 else 16, len(values)], dtype=np.uint32).tobytes()
+              + values.astype(np.uint16).tobytes())
+    return symbols.reshape(-1).tolist(), len(values), header
+
+def read_dense_symbols_header(f):
+    '''Reads (from the file-like object <f>) the header written by
+    dense_symbols(). Returns the table of values (as a NumPy array of
+    the original type).'''
+    bits, N = (int(x) for x in np.frombuffer(f.read(8), dtype=np.uint32))
+    if bits not in (8, 16):
+        raise ValueError(f"Corrupt code-stream: invalid sample size ({bits} bits)")
+    values = np.frombuffer(f.read(2 * N), dtype=np.uint16)
+    if len(values) != N:
+        raise ValueError("Corrupt code-stream: truncated table of symbols")
+    return values.astype(np.uint8 if bits == 8 else np.uint16)
+
 class CoDec:
     
     def __init__(self, args):
