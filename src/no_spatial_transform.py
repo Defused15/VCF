@@ -34,7 +34,7 @@ class CoDec(CT.CoDec):
 
     def encode_fn(self, in_fn, out_fn):
         logging.debug("trace")
-        img = self.encode_read_fn(in_fn).astype(np.int32)
+        img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.int32)
 
         #
         # Provides numperical stability to the DCT.

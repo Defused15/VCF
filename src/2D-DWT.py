@@ -55,7 +55,7 @@ class CoDec(CT.CoDec):
 
     def encode_fn(self, in_fn, out_fn):
         logging.debug("trace")
-        img = self.encode_read_fn(in_fn).astype(np.int16)
+        img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.int16)
         img_128 = img #- 128 # Reduce the max val in LL
         #print(img_128)
         CT_img = from_RGB(img_128)

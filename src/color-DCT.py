@@ -29,7 +29,7 @@ class CoDec(Q.CoDec):
 
     def encode(self):
         logging.debug("trace")
-        img = self.encode_read()#.astype(np.int16)
+        img = self.check_RGB(self.encode_read(), self.args.original)#.astype(np.int16)
 
         #
         # This provides numerical stability during to the transform

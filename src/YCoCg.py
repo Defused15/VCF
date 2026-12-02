@@ -30,7 +30,7 @@ class CoDec(Q.CoDec):
 
     def encode(self):
         logging.debug("trace")
-        img = self.encode_read()
+        img = self.check_RGB(self.encode_read(), self.args.original)
         img = img.astype(np.int16)
         #img -= self.offset
         YCoCg_img = from_RGB(img)

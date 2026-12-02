@@ -49,6 +49,26 @@ class CoDec:
     def bye(self):
         logging.debug("trace")
 
+    def check_RGB(self, img, fn=""):
+        '''The color transforms (and the spatial transforms, that use
+        them) only work with RGB images (3 components). Before, a
+        grayscale image made them fail with errors such as "too many
+        indices for array", and an RGBA image was accepted but its alpha
+        channel was corrupted (or silently dropped) without any
+        warning. An RGBA image whose alpha is completely opaque is
+        converted to RGB (with a warning); any other image that is not
+        RGB is rejected with a clear error.'''
+        if img.ndim == 3 and img.shape[2] == 3:
+            return img
+        if img.ndim == 3 and img.shape[2] == 4:
+            alpha = img[..., 3]
+            opaque = np.iinfo(img.dtype).max if np.issubdtype(img.dtype, np.integer) else 1.0
+            if np.all(alpha == opaque):
+                logging.warning(f"{fn}: the alpha channel is opaque, it has been discarded (the decoded image will be RGB)")
+                return img[..., :3]
+            raise ValueError(f"{fn}: the color and spatial transforms only support RGB images, and this one has transparency (RGBA). Remove the alpha channel first.")
+        raise ValueError(f"{fn}: the color and spatial transforms only support RGB images, but the image has shape {img.shape} (grayscale?). Use an RGB image, or no_color_transform.py for grayscale images.")
+
     def to_unsigned(self, x, dtype=np.uint8, fn=""):
         '''Converts the (shifted) quantization indexes <x> to the
         smallest unsigned type, starting at <dtype>, that can represent

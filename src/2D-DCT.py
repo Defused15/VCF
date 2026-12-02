@@ -197,7 +197,7 @@ class CoDec(CT.CoDec):
         #
         # Read the image.
         #
-        img = self.encode_read_fn(in_fn).astype(np.float32)
+        img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.float32)
 
         #
         # Images must have a size multiple of 8.

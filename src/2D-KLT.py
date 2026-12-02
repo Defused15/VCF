@@ -485,7 +485,7 @@ class CoDec(CT.CoDec):
 
             # Read the image and convert it to floating point
             try:
-                img = self.encode_read_fn(in_fn).astype(np.float32)
+                img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.float32)
             except Exception as e:
                 raise IOError(f"Error reading the image: {in_fn}: {e}")
 

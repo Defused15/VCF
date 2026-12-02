@@ -417,7 +417,7 @@ class CoDec(CT.CoDec):
         Encode image using MDCT (Malvar's Lapped Transform).
         """
         logging.debug("trace")
-        img = self.encode_read_fn(in_fn).astype(np.float32)
+        img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.float32)
         self.original_shape = img.shape
         img = self.pad_and_center_to_multiple_of_block_size(img)
 

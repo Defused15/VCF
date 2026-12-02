@@ -30,7 +30,7 @@ class CoDec(Q.CoDec):
 
     def encode(self):
         logging.debug("trace")
-        img = self.encode_read()
+        img = self.check_RGB(self.encode_read(), self.args.original)
         YCrCb_img = from_RGB(img).astype(np.int16)
         # Residues should be centered at zero if deadzone.
         for i in range(YCrCb_img.shape[2]):
