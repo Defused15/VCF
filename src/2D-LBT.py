@@ -131,6 +131,22 @@ class LearnedBlockTransform:
                 else:
                     logging.info(f"Epoch [{epoch+1}/{self.epochs}] - Loss {loss.item():.6f} (MSE: {mse_loss.item():.6f})")
 
+        # --- Step 2b: perfect reconstruction ---
+        # The encoder and the decoder are trained separately, so the
+        # decoder was only an approximation of the inverse of the
+        # encoder: even without quantization the image was not
+        # reconstructed (RMSE ~8 with the test image). The learned
+        # encoder is replaced by the nearest orthonormal matrix (polar
+        # decomposition, W = U*Vt), and the decoder by its transpose
+        # (its exact inverse). Besides, with an orthonormal transform
+        # the quantization error of the coefficients is the error of
+        # the image, as in the DCT.
+        with torch.no_grad():
+            U, _, Vt = torch.linalg.svd(self.model.encoder.weight)
+            W = U @ Vt
+            self.model.encoder.weight.copy_(W)
+            self.model.decoder.weight.copy_(W.T)
+
         # --- Step 3: save the side information (only the decoder) ---
         # Only the weights of the decoder (inverse transform) and the mean are saved
         # The encoder is not needed for decoding
