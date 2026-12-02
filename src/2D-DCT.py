@@ -243,9 +243,9 @@ class CoDec(CT.CoDec):
                     block = DCT_img[by*self.block_size:(by+1)*self.block_size,
                                     bx*self.block_size:(bx+1)*self.block_size,
                                     :]
-                    block[..., 0] *= (self.Y_QSSs/121)
-                    block[..., 1] *= (self.C_QSSs/99)
-                    block[..., 2] *= (self.C_QSSs/99)
+                    block[..., 0] /= (self.Y_QSSs/self.Y_QSSs.min())
+                    block[..., 1] /= (self.C_QSSs/self.C_QSSs.min())
+                    block[..., 2] /= (self.C_QSSs/self.C_QSSs.min())
                     DCT_img[by*self.block_size:(by+1)*self.block_size,
                             bx*self.block_size:(bx+1)*self.block_size,
                             :] = block
@@ -356,9 +356,9 @@ class CoDec(CT.CoDec):
                     block = DCT_y[by*self.block_size:(by+1)*self.block_size,
                                   bx*self.block_size:(bx+1)*self.block_size,
                                   :].astype(np.float32)
-                    block[..., 0] /= (self.Y_QSSs/121)
-                    block[..., 1] /= (self.C_QSSs/99)
-                    block[..., 2] /= (self.C_QSSs/99)
+                    block[..., 0] *= (self.Y_QSSs/self.Y_QSSs.min())
+                    block[..., 1] *= (self.C_QSSs/self.C_QSSs.min())
+                    block[..., 2] *= (self.C_QSSs/self.C_QSSs.min())
                     DCT_y[by*self.block_size:(by+1)*self.block_size,
                           bx*self.block_size:(bx+1)*self.block_size,
                           :] = block
