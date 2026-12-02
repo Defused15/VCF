@@ -86,7 +86,12 @@ class CoDec:
         channel was corrupted (or silently dropped) without any
         warning. An RGBA image whose alpha is completely opaque is
         converted to RGB (with a warning); any other image that is not
-        RGB is rejected with a clear error.'''
+        RGB is rejected with a clear error. 16-bit images are also
+        rejected: the transforms reconstruct 8-bit images (the samples
+        were clipped to 255 and the distortion was computed against the
+        16-bit original).'''
+        if img.dtype != np.uint8:
+            raise ValueError(f"{fn}: the color and spatial transforms only support 8-bit images, but this one is {img.dtype}. Convert it to 8 bits first (for example, with ffmpeg -pix_fmt rgb24)")
         if img.ndim == 3 and img.shape[2] == 3:
             return img
         if img.ndim == 3 and img.shape[2] == 4:
