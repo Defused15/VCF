@@ -35,6 +35,16 @@ def int_or_float(text):
         raise argparse.ArgumentTypeError(f"must be > 0: '{text}'")
     return value
 
+def odd_positive_int(text):
+    '''Odd integer > 0 (for example, the size of a filter kernel).'''
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid integer: '{text}'")
+    if value <= 0 or value % 2 == 0:
+        raise argparse.ArgumentTypeError(f"must be an odd integer > 0: '{text}'")
+    return value
+
 def encode(codec):
     return codec.encode()
 

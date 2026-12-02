@@ -23,7 +23,7 @@ default_filter_size = 5
 
 # Decoder parser
 #parser.parser_decode.add_argument("-f", "--blur_filter", help=f"Blurring filter name (gaussian, median or blur) (default: {default_blur_filter})", default=default_blur_filter)
-parser.parser_decode.add_argument("-s", "--filter_size", type=parser.int_or_str, help=f"Filter size (default: {default_filter_size})", default=default_filter_size)
+parser.parser_decode.add_argument("-s", "--filter_size", type=parser.odd_positive_int, help=f"Filter size, odd (default: {default_filter_size})", default=default_filter_size)
 import no_filter
 
 args = parser.parser.parse_known_args()[0]
@@ -51,6 +51,12 @@ class CoDec(no_filter.CoDec):
     def filter(self, img):
         logging.debug(f"trace y={img}")
         logging.info(f"filter size={self.args.filter_size}")
+        # OpenCV's GaussianBlur does not support some of the types of
+        # the reconstruction that the transforms pass to the filter
+        # (for example, int32/int64 in 2D-DCT and no_spatial_transform,
+        # or float64).
+        if img.dtype not in (np.uint8, np.uint16, np.int16, np.float32):
+            img = img.astype(np.float32)
         return cv2.GaussianBlur(img, (self.args.filter_size, self.args.filter_size), 0)
 
 if __name__ == "__main__":
