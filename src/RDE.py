@@ -9,6 +9,7 @@ from PIL import Image
 #import urllib
 import urllib.request
 import glob
+import sys
 
 def calculate_rmse(image1_path, image2_path):
 
@@ -33,10 +34,9 @@ def calculate_rmse(image1_path, image2_path):
 
     # 3. Check for matching dimensions
     if arr1.shape != arr2.shape:
-        print(f"Error: Image dimensions do not match.")
-        print(f"Image 1 shape: {arr1.shape}")
-        print(f"Image 2 shape: {arr2.shape}")
-        return None
+        # Before, None was returned, and main() failed unpacking it
+        # (TypeError: cannot unpack non-iterable NoneType object).
+        sys.exit(f"RDE: Error: the images have different shapes ({image1_path}: {arr1.shape}, {image2_path}: {arr2.shape})")
 
     # 4. Compute the difference
     difference = arr1 - arr2
