@@ -79,6 +79,25 @@ def get_file_size(file_path):
 
     return os.path.getsize(file_path)
     
+def codestream_files(codestream, exclude=()):
+    '''Files of the code-stream <codestream>. The codecs write
+    <prefix><extension> (for example, /tmp/encoded.tif) and side
+    information in <prefix>_<something> (/tmp/encoded_shape.bin,
+    /tmp/encoded_centroids.npz, the subbands of 2D-DWT, ...). <prefix>
+    is <codestream> without a final "*" and without the extension of
+    its file name (only of the file name: the directories can contain
+    dots). Other files that only start with <prefix> (for example,
+    /tmp/encoded2.tif) are not included, nor the files in
+    <exclude> (the original and the decoded images).'''
+    prefix = codestream.rstrip("*")
+    directory, filename = os.path.split(prefix)
+    prefix = os.path.join(directory, os.path.splitext(filename)[0])
+    escaped = glob.escape(prefix)
+    files = set(glob.glob(escaped + ".*")) | set(glob.glob(escaped + "_*"))
+    exclude = {os.path.abspath(f) for f in exclude}
+    return sorted(f for f in files
+                  if os.path.isfile(f) and os.path.abspath(f) not in exclude)
+
 def main():
     # 1. Setup Argument Parser 
     parser = argparse.ArgumentParser(
@@ -102,12 +121,9 @@ def main():
     RMSE, shape = calculate_rmse(args.original, args.decoded)
     original_bytes = get_file_size(args.original)
     #codestream_bytes = get_file_size(args.codestream)
-    codestream_prefix = args.codestream.split(".")[0] + '*'
-    #print(codestream_prefix)
-    codestream_files = glob.glob(codestream_prefix)
-    #print("Code-stream files:", codestream_files)
+    files = codestream_files(args.codestream, exclude=(args.original, args.decoded))
     codestream_bytes = 0
-    for i in codestream_files:
+    for i in files:
         file_length = get_file_size(i)
         print("RDE: Code-stream file:", i, "length:", file_length) 
         codestream_bytes += file_length
@@ -118,7 +134,7 @@ def main():
     codestream_bpp = codestream_bytes*8/number_of_pixels
     decoded_bpp = decoded_bytes*8/number_of_pixels
     print("RDE: Original image:", args.original, original_bytes, f"bytes ({original_bpp:.2f}) bits/pixel")
-    print("RDE: Code-stream:", codestream_files, codestream_bytes, f"bytes ({codestream_bpp:.2f}) bits/pixel")
+    print("RDE: Code-stream:", files, codestream_bytes, f"bytes ({codestream_bpp:.2f}) bits/pixel")
     print("RDE: Decoded image:", args.decoded, decoded_bytes, f"bytes ({decoded_bpp:.2f}) bits/pixel")
     
     print("RDE: Images shape:", shape)
