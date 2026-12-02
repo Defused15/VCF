@@ -26,7 +26,7 @@ class CoDec(Q.CoDec):
         if args.quantizer == "deadzone":
             self.offset = np.array([0, 0, 0])
         else:
-            self.offset = np.array([-128, 0, 0])
+            self.offset = np.array([0, 128, 128])
 
     def encode(self):
         logging.debug("trace")
