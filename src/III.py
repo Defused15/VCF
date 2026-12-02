@@ -87,6 +87,21 @@ write_manifest = EVC.write_manifest
 
 MANIFEST_REQUIRED_KEYS = ("N_frames", "height", "width", "transform", "file_extension")
 
+# Arguments that are not parameters of the 2D pipeline (input/output,
+# options of only the encoder or the decoder, ...) or whose value used
+# by the encoder is stored in the code-stream of each frame (the block
+# size of 2D-DCT, the range of LloydMax, the context order of CBAHC and
+# CBAAC), and therefore can be different when decoding.
+NOT_PIPELINE_ARGS = {"debug", "subparser_name", "func", "original", "encoded",
+                     "decoded", "number_of_frames", "transform", "filter",
+                     "show_tree", "side_info", "Lambda", "block_size_DCT",
+                     "min_val", "max_val", "order"}
+
+def pipeline_parameters(args):
+    '''Parameters of the 2D pipeline (-t, -a, -q, -c, -l, -w, ...) in
+    <args>, as strings.'''
+    return {k: str(v) for k, v in sorted(vars(args).items()) if k not in NOT_PIPELINE_ARGS}
+
 class CoDec(EVC.CoDec):
 
     def __init__(self, args):
@@ -179,6 +194,7 @@ class CoDec(EVC.CoDec):
             "transform": self.args.transform,
             "file_extension": self.transform_codec.file_extension,
             "original": in_prefix,
+            **{f"param.{k}": v for k, v in pipeline_parameters(self.args).items()},
             "total_output_bytes": self.total_output_size,
             "BPP": BPP,
             "command": " ".join(sys.argv[1:]),
@@ -213,6 +229,16 @@ class CoDec(EVC.CoDec):
             raise III_Error(f"The sequence was encoded with -T {info['transform']} but -T {self.args.transform} is being used to decode it")
         if info["file_extension"] != self.transform_codec.file_extension:
             raise III_Error(f"The sequence was encoded with an entropy codec that generates \"{info['file_extension']}\" files, but the selected entropy codec (-c {self.args.entropy_image_codec}) uses \"{self.transform_codec.file_extension}\"")
+        # The parameters of the 2D pipeline must also be the same
+        # (before, decoding for example with another -q or -t silently
+        # produced a wrong sequence). The manifests of previous versions
+        # do not store them.
+        encoder_params = {k[len("param."):]: v for k, v in info.items() if k.startswith("param.")}
+        decoder_params = pipeline_parameters(self.args)
+        different = [f"{k} (encoded with {encoder_params[k]}, decoding with {decoder_params[k]})"
+                     for k in encoder_params if k in decoder_params and encoder_params[k] != decoder_params[k]]
+        if different:
+            raise III_Error(f"The sequence was encoded with different parameters: {', '.join(different)}")
         N = self.args.number_of_frames
         if N != N_frames and N != EVC.N_FRAMES:
             logging.warning(f"-N {N} ignored: the encoded sequence has {N_frames} frames, all of them will be decoded")
