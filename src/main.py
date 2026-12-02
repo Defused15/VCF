@@ -4,7 +4,7 @@ def main(parser, logging, CoDec):
     # arguments of all of them (see parser.py).
     if hasattr(parser, "enable_help"):
         parser.enable_help()
-    args = parser.parse_known_args()[0]
+    args, unknown = parser.parse_known_args()
     #args = parser.parse_args()
     #print("main", args) # Be careful, you cannot use logging here, because logging is configured below!
 
@@ -17,6 +17,13 @@ def main(parser, logging, CoDec):
         logging.basicConfig(format=FORMAT, level=logging.INFO)
 
     logging.info(f"{args}")
+
+    # All the modules of the chain have been imported, so any argument
+    # still unknown has not been used by any of them (for example, a
+    # mistyped option, or an option of a module that is not in the
+    # chain). Before, these arguments were silently ignored.
+    if unknown:
+        logging.warning(f"Unrecognized arguments (ignored): {' '.join(unknown)}")
 
     # If parameters "encode" of "decode" are undefined, the following
     # block causes an AttributeError exception.
