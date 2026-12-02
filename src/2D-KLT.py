@@ -107,9 +107,14 @@ class LBT_Autoencoder:
                 if X.shape[1] != self.input_dim:
                     raise ValueError(f"Expected dimension: {self.input_dim}, received: {X.shape[1]}")
 
-            # Check the number of patches
+            # Check the number of patches. With a single patch the
+            # covariance cannot be computed (np.cov() returns NaN, and
+            # the eigendecomposition failed): the identity is used
+            # instead (no decorrelation, but a valid orthonormal basis).
             if X.shape[0] < 2:
-                logging.warning(f"Too few patches ({X.shape[0]}). At least 2 patches are needed to compute a reliable covariance.")
+                logging.warning(f"Too few patches ({X.shape[0]}) to compute the covariance: using the identity as the KLT basis")
+                self.weights = np.eye(self.input_dim)
+                return
 
             # Check that the data are valid
             if np.any(np.isnan(X)) or np.any(np.isinf(X)):
