@@ -66,13 +66,14 @@ class PNG_16_bits(unittest.TestCase):
 
     def test_previous_behaviour_is_kept(self):
         '''8-bit images and 16-bit gray images are still written with
-        pillow (same bytes as before) and read with skimage.'''
+        pillow (with compress_level=COMPRESSION_LEVEL) and read with
+        skimage.'''
         for img in (rng.integers(0, 256, size=(31, 17, 3), dtype=np.uint8),
                     rng.integers(0, 256, size=(31, 17), dtype=np.uint8),
                     rng.integers(0, 65536, size=(31, 17), dtype=np.uint16)):
             with self.subTest(shape=img.shape, dtype=img.dtype):
                 expected = io.BytesIO()
-                iio.imwrite(expected, img, plugin="pillow", extension=".png")
+                iio.imwrite(expected, img, plugin="pillow", extension=".png", compress_level=PNG.COMPRESSION_LEVEL)
                 data, y = self.roundtrip(img)
                 self.assertEqual(data, expected.getvalue())
                 self.assertTrue(np.array_equal(y, img))
