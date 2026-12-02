@@ -37,7 +37,7 @@ class CoDec(no_filter.CoDec):
         sigma = float(self.args.sigma)
 
         try:
-            from bm3d import bm3d_rgb
+            from bm3d import bm3d, bm3d_rgb
         except ImportError:
             raise SystemExit(
                 "No tienes instalada la librería bm3d.\n"
@@ -49,7 +49,13 @@ class CoDec(no_filter.CoDec):
 
         # Ejecución del algoritmo BM3D
         sigma_psd = sigma / 255.0
-        denoised = bm3d_rgb(img_float, sigma_psd=sigma_psd)
+        if img_float.ndim == 2 or img_float.shape[2] == 1:
+            # Grayscale: bm3d_rgb() only works with 3-component
+            # images.
+            denoised = bm3d(img_float, sigma_psd=sigma_psd)
+            denoised = np.reshape(denoised, img.shape)
+        else:
+            denoised = bm3d_rgb(img_float, sigma_psd=sigma_psd)
 
         # Convierte la imagen de vuelta a uint8 (0-255)
         denoised_uint8 = np.clip(denoised * 255.0 + 0.5, 0, 255).astype(np.uint8)
