@@ -417,8 +417,6 @@ class CoDec(CT.CoDec):
         Encode image using MDCT (Malvar's Lapped Transform).
         """
         logging.debug("trace")
-        # Force INFO logging for diagnostics
-        logging.getLogger().setLevel(logging.INFO)
         img = self.encode_read_fn(in_fn).astype(np.float32)
         self.original_shape = img.shape
         img = self.pad_and_center_to_multiple_of_block_size(img)
@@ -443,7 +441,7 @@ class CoDec(CT.CoDec):
             mdct_coeffs = space_analyze(ct_img, self.block_size, self.block_size)
 
         # DEBUG: Print coefficient statistics
-        logging.info(f"MDCT coeffs after transform: min={np.min(mdct_coeffs):.2f}, max={np.max(mdct_coeffs):.2f}, mean={np.mean(mdct_coeffs):.2f}, std={np.std(mdct_coeffs):.2f}")
+        logging.debug(f"MDCT coeffs after transform: min={np.min(mdct_coeffs):.2f}, max={np.max(mdct_coeffs):.2f}, mean={np.mean(mdct_coeffs):.2f}, std={np.std(mdct_coeffs):.2f}")
 
         # Perceptual quantization scaling BEFORE subbands
         if self.args.perceptual_quantization:
@@ -463,7 +461,7 @@ class CoDec(CT.CoDec):
                     mdct_coeffs[y_start:y_end, x_start:x_end, 2] *= (self.C_QSSs/self.C_QSSs_max)
 
             # DEBUG: Print after perceptual scaling
-            logging.info(f"MDCT coeffs after perceptual: min={np.min(mdct_coeffs):.2f}, max={np.max(mdct_coeffs):.2f}, mean={np.mean(mdct_coeffs):.2f}, std={np.std(mdct_coeffs):.2f}")
+            logging.debug(f"MDCT coeffs after perceptual: min={np.min(mdct_coeffs):.2f}, max={np.max(mdct_coeffs):.2f}, mean={np.mean(mdct_coeffs):.2f}, std={np.std(mdct_coeffs):.2f}")
 
         # Coefficients reordering in subbands
         if self.args.disable_subbands:
@@ -472,13 +470,13 @@ class CoDec(CT.CoDec):
             decom_img = get_subbands(mdct_coeffs, self.block_size, self.block_size)
 
         # DEBUG: Print before quantization
-        logging.info(f"Before quantization: min={np.min(decom_img):.2f}, max={np.max(decom_img):.2f}, mean={np.mean(decom_img):.2f}, std={np.std(decom_img):.2f}")
+        logging.debug(f"Before quantization: min={np.min(decom_img):.2f}, max={np.max(decom_img):.2f}, mean={np.mean(decom_img):.2f}, std={np.std(decom_img):.2f}")
 
         # Quantization and compression
         decom_k = self.quantize_decom(decom_img, out_fn)
 
         # DEBUG: Print quantization output
-        logging.info(f"After quantization: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
+        logging.debug(f"After quantization: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
 
         # Handle different quantizers appropriately
         if self.args.quantizer == "LloydMax":
@@ -536,7 +534,7 @@ class CoDec(CT.CoDec):
             decom_k -= self.offset
 
         # DEBUG: Print after decompression
-        logging.info(f"After decompression: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
+        logging.debug(f"After decompression: min={np.min(decom_k):.2f}, max={np.max(decom_k):.2f}, mean={np.mean(decom_k):.2f}")
 
         decom_y = self.dequantize_decom(decom_k, in_fn)
 
@@ -595,11 +593,11 @@ class CoDec(CT.CoDec):
         logging.debug("trace")
         result = self.quantize_fn(decom, fn)
         # DEBUG: Check quantization output
-        logging.info(f"quantize_decom output: min={np.min(result):.2f}, max={np.max(result):.2f}, dtype={result.dtype}")
+        logging.debug(f"quantize_decom output: min={np.min(result):.2f}, max={np.max(result):.2f}, dtype={result.dtype}")
         if self.args.quantizer == "LloydMax":
-            logging.info(f"LloydMax quantization - QSS={self.args.QSS}, expected range=[0, {self.args.QSS-1}]")
+            logging.debug(f"LloydMax quantization - QSS={self.args.QSS}, expected range=[0, {self.args.QSS-1}]")
             unique_vals = np.unique(result)
-            logging.info(f"Unique quantized values: {len(unique_vals)} values in range [{np.min(unique_vals)}, {np.max(unique_vals)}]")
+            logging.debug(f"Unique quantized values: {len(unique_vals)} values in range [{np.min(unique_vals)}, {np.max(unique_vals)}]")
         return result
 
     def dequantize_decom(self, decom_k, fn="/tmp/encoded"):
