@@ -392,7 +392,7 @@ class CoDec(CT.CoDec):
         #
         # Write the image.
         #
-        y = np.clip(y, 0, 255).astype(np.uint8)
+        y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
         output_size = self.decode_write_fn(y, out_fn)
         return output_size
 
@@ -506,7 +506,7 @@ class CoDec(CT.CoDec):
             CT_y = space_synthesize(DCT_y, block_size, block_size)
             y = to_RGB(CT_y)
             y += self.offset
-            y = np.clip(y, 0, 255).astype(np.uint8)
+            y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
             RMSE = distortion.RMSE(img, y)
             J = rate + self.Lambda*RMSE
             logging.debug(f"J={J} for block_size={block_size}")

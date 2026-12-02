@@ -9,13 +9,16 @@ def get(name, CT):
     implemented by the module <CT> (YCoCg, YCrCb, color-DCT,
     no_color_transform, ...).
 
-    YCoCg (the default) uses the functions of color_transforms.YCoCg
-    exactly as before. The other ones (for example, YCrCb, that uses
-    OpenCV) work with float32 images.'''
+    All of them (YCoCg, the default, included) work with float32
+    images.'''
     if name == "YCoCg":
-        from color_transforms.YCoCg import from_RGB, to_RGB # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
-        return from_RGB, to_RGB
-    if not (hasattr(CT, "from_RGB") and hasattr(CT, "to_RGB")):
+        # color_transforms.YCoCg returns an array of the same type as
+        # its input: with integer images (2D-DWT and
+        # no_spatial_transform read them as int16/int32) R/4 + G/2 + B/4,
+        # ... were truncated. Now it also works with float32.
+        from color_transforms import YCoCg # pip install "color_transforms @ git+https://github.com/vicente-gonzalez-ruiz/color_transforms"
+        CT = YCoCg
+    elif not (hasattr(CT, "from_RGB") and hasattr(CT, "to_RGB")):
         raise ImportError(f"The color transform module {name} does not provide from_RGB() and to_RGB()")
     def from_RGB(img):
         return CT.from_RGB(np.asarray(img, dtype=np.float32))

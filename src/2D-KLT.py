@@ -794,7 +794,7 @@ class CoDec(CT.CoDec):
             y = CT.CoDec.filter(self, y)
 
             # Clip the values to [0, 255] and convert to uint8
-            y = np.clip(y, 0, 255).astype(np.uint8)
+            y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
 
             if np.any(np.isnan(y)):
                 raise ValueError("The decoded image contains NaN values")

@@ -71,7 +71,7 @@ class CoDec(CT.CoDec):
         CT_y = self.dequantize_fn(k, in_fn)
         y = to_RGB(CT_y)
         y = CT.CoDec.filter(self, y)
-        y = np.clip(y, 0, 255).astype(np.uint8)
+        y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
         output_size = self.decode_write_fn(y, out_fn)
         return output_size
 
