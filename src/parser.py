@@ -82,7 +82,19 @@ class CustomArgumentParser(argparse.ArgumentParser):
             sub = next((i for i, a in enumerate(args) if a in _SUBCOMMANDS), None)
             if sub is not None:
                 args = list(args[:sub + 1]) + [a for a in args[sub + 1:] if a not in _HELP]
-        return super().parse_known_args(args, namespace)
+        # The parser is created with exit_on_error=False, so a wrong
+        # subcommand (for example, "encod") raised an ArgumentError
+        # with a traceback. Show the usage error instead.
+        try:
+            namespace, extras = super().parse_known_args(args, namespace)
+        except argparse.ArgumentError as e:
+            self.error(str(e))
+        # Only the top-level parser has subparsers. Without subcommand,
+        # the modules failed later with an AttributeError (for example,
+        # 'Namespace' object has no attribute 'color_transform').
+        if self._subparsers is not None and getattr(namespace, "subparser_name", None) is None:
+            self.error("you must specify a subcommand: encode or decode")
+        return namespace, extras
 
     def exit(self, status=0, message=None):
         if message:
