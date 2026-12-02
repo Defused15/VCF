@@ -61,6 +61,17 @@ def list_frame_files(prefix):
             frames.setdefault(int(m.group(1)), []).append(os.path.join(directory, fn))
     return frames
 
+def check_distinct_prefixes(prefix, others):
+    '''Raises Error if <prefix>, whose frame files are going to be
+    removed (see remove_frame_files()), is the same as any of the
+    prefixes of <others> ({description: prefix}). Before, for example,
+    "-d <original>.png" removed the original sequence (and then
+    RMSE = 0 was reported), and "-d <encoded>.png" removed the
+    code-stream before reading it.'''
+    for description, other in others.items():
+        if other and os.path.abspath(prefix) == os.path.abspath(other):
+            raise Error(f"The prefix {prefix} is also the prefix of {description}: its files would be removed. Use a different prefix")
+
 def remove_frame_files(prefix):
     '''Removes the files generated for the frames of <prefix> in
     previous runs, to avoid mixing them with the current ones.'''

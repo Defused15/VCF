@@ -81,6 +81,7 @@ III_Error = EVC.Error
 frame_name = EVC.frame_name
 list_frame_files = EVC.list_frame_files
 remove_frame_files = EVC.remove_frame_files
+check_distinct_prefixes = EVC.check_distinct_prefixes
 read_manifest = EVC.read_manifest
 write_manifest = EVC.write_manifest
 
@@ -139,6 +140,7 @@ class CoDec(EVC.CoDec):
             N = N_available
 
         # Avoid confusing the results of previous runs with the current ones.
+        check_distinct_prefixes(self.encoded_prefix, {"the input sequence (-o)": in_prefix})
         remove_frame_files(self.encoded_prefix)
         if os.path.exists(self.manifest_fn):
             os.remove(self.manifest_fn)
@@ -194,6 +196,12 @@ class CoDec(EVC.CoDec):
         out_dir = os.path.dirname(decoded_prefix) or "."
         if not os.path.isdir(out_dir):
             raise III_Error(f"Output directory {out_dir} does not exist")
+        original_prefix = None
+        if os.path.exists(self.manifest_fn):
+            original_prefix = read_manifest(self.manifest_fn).get("original")
+        check_distinct_prefixes(decoded_prefix, {
+            "the code-stream (-e)": self.encoded_prefix,
+            "the original sequence": original_prefix})
         remove_frame_files(decoded_prefix)
 
         info = read_manifest(self.manifest_fn, MANIFEST_REQUIRED_KEYS, "III.py")
