@@ -40,6 +40,19 @@ else:
     # filter (for example, a missing package) are not hidden.
     denoiser = importlib.import_module("no_filter")
 
+def padded_counts(counts, QSS, min_val, max_val):
+    '''The quantizer of scalar_quantization uses
+    ceil((max_val - min_val + 1)/QSS) bins of QSS values each, and reads
+    the counts of all of them. When QSS does not divide the range, the
+    last bin goes beyond max_val and the histogram (one count per
+    value) is too short (IndexError). The missing counts are filled
+    with 1 (as the rest: "bins cannot be zero").'''
+    N_bins = int(np.ceil((max_val - min_val + 1) / QSS))
+    missing = N_bins * QSS - len(counts)
+    if missing > 0:
+        counts = np.concatenate((counts, np.ones(missing, dtype=counts.dtype)))
+    return counts
+
 class CoDec(denoiser.CoDec):
     
     def __init__(self, args):
@@ -102,7 +115,7 @@ class CoDec(denoiser.CoDec):
             histogram_img += 1 # Bins cannot be zero
             self.Q = Quantizer(
                 Q_step=self.args.QSS,
-                counts=histogram_img,
+                counts=padded_counts(histogram_img, QSS, min_val, max_val),
                 min_val=min_val,
                 max_val=max_val)
             centroids = self.Q.get_representation_levels()
@@ -148,7 +161,14 @@ class CoDec(denoiser.CoDec):
             with gzip.GzipFile(f"{fn}_centroids_{c}.gz", "r") as f:
                 centroids = np.load(file=f)
             logging.info(f"Read {fn}_centroids_{c}.gz")
-            self.Q = Quantizer(Q_step=QSS, counts=np.ones(shape=(max_val - min_val + 1)))
+            # The decoder only needs the centroids, but the quantizer
+            # must be built with the same range (and bins) as in the
+            # encoder.
+            self.Q = Quantizer(
+                Q_step=QSS,
+                counts=padded_counts(np.ones(shape=(max_val - min_val + 1)), QSS, min_val, max_val),
+                min_val=min_val,
+                max_val=max_val)
             self.Q.set_representation_levels(centroids)
             y[..., c] = self.Q.decode(extended_k[..., c])
         return y
