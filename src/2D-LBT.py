@@ -357,6 +357,23 @@ class CoDec(CT.CoDec):
 
         return unpadded_img
 
+    def side_info_path(self, fn):
+        '''File of the trained weights of the code-stream <fn>. By
+        default, <fn>.weights.pth. With --side_info, that file, but
+        only when <fn> is the code-stream of -e (2D-LBT.py run alone):
+        when the codec is used by III, encode_fn()/decode_fn() are
+        called once per frame (<fn> = <-e>_0000, <-e>_0001, ...), and
+        before, every frame overwrote the same --side_info file, so all
+        the frames were decoded with the weights of the last one. In
+        that case, each frame uses <side_info without
+        extension>_<frame>.<extension>.'''
+        if self.args.side_info is None:
+            return f"{fn}.weights.pth"
+        if fn == self.args.encoded:
+            return self.args.side_info
+        root, ext = os.path.splitext(self.args.side_info)
+        return f"{root}_{os.path.basename(fn)}{ext or '.pth'}"
+
     def encode_fn(self, in_fn, out_fn):
         logging.debug("trace")
         logging.debug(f"in_fn = {in_fn}")
@@ -392,10 +409,7 @@ class CoDec(CT.CoDec):
         #
         # Spatial transform (LBT).
         #
-        if self.args.side_info is not None:
-            side_info_path = self.args.side_info
-        else:
-            side_info_path = f"{out_fn}.weights.pth"
+        side_info_path = self.side_info_path(out_fn)
 
         logging.debug(f"Saving the LBT weights in: {side_info_path}")
 
@@ -536,10 +550,7 @@ class CoDec(CT.CoDec):
 
         #
         # Inverse spatial transform.
-        if self.args.side_info is not None:
-            side_info_path = self.args.side_info
-        else:
-            side_info_path = f"{in_fn}.weights.pth"
+        side_info_path = self.side_info_path(in_fn)
 
         logging.debug(f"Loading the LBT weights from: {side_info_path}")
 
