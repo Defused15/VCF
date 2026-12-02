@@ -79,14 +79,9 @@ class CoDec(CT.CoDec):
                                         [99, 99, 99, 99, 99, 99, 99, 99],
                                         [99, 99, 99, 99, 99, 99, 99, 99],
                                         [99, 99, 99, 99, 99, 99, 99, 99]])
-            self.C_QSSs = self.C_QSSs.astype(np.uint8)
-            self.Y_QSSs = self.Y_QSSs.astype(np.uint8)
-            if (self.block_size < 8):
-                inter=cv2.INTER_AREA
-            else:
-                inter=cv2.INTER_LINEAR
-            self.C_QSSs = cv2.resize(self.C_QSSs, (self.block_size,self.block_size), interpolation=inter)
-            self.Y_QSSs = cv2.resize(self.Y_QSSs, (self.block_size,self.block_size), interpolation=inter)
+            self.C_QSSs_8x8 = self.C_QSSs.astype(np.uint8)
+            self.Y_QSSs_8x8 = self.Y_QSSs.astype(np.uint8)
+            self.resize_perceptual_tables()
             #self.quantize_DCT = self.perceptual_quantize_decom
             #self.dequantize_DCT = self.perceptual_dequantize_decom
         else:
@@ -107,6 +102,16 @@ class CoDec(CT.CoDec):
             self.offset = 128 # Ojo con esto
         else:
             self.offset = 0
+
+    def resize_perceptual_tables(self):
+        '''Adapts the 8x8 JPEG tables of the perceptual quantization
+        to the current block size.'''
+        if (self.block_size < 8):
+            inter=cv2.INTER_AREA
+        else:
+            inter=cv2.INTER_LINEAR
+        self.C_QSSs = cv2.resize(self.C_QSSs_8x8, (self.block_size,self.block_size), interpolation=inter)
+        self.Y_QSSs = cv2.resize(self.Y_QSSs_8x8, (self.block_size,self.block_size), interpolation=inter)
 
     def pad_and_center_to_multiple_of_block_size(self, img):
         """
@@ -206,8 +211,11 @@ class CoDec(CT.CoDec):
         padded_img = self.pad_and_center_to_multiple_of_block_size(img)
         if padded_img.shape != img.shape:
             logging.debug(f"Padding image from dimensions {img.shape} to new dimensions: {padded_img.shape}")
+        # Original shape and block size. Before, only the shape was
+        # stored, and the block size selected by -L (or by -B) had to
+        # be given again to the decoder with -B.
         with open(f"{out_fn}_shape.bin", "wb") as file:
-            file.write(struct.pack("iii", *self.original_shape))
+            file.write(struct.pack("iiii", *self.original_shape, self.block_size))
         img = padded_img
 
         #
@@ -313,7 +321,17 @@ class CoDec(CT.CoDec):
         #
         decom_k = self.decode_read_fn(in_fn)
         with open(f"{in_fn}_shape.bin", "rb") as file:
-            self.original_shape = struct.unpack("iii", file.read(12))
+            header = file.read()
+        self.original_shape = struct.unpack("iii", header[:12])
+        if len(header) >= 16:
+            # Block size used by the encoder (the code-streams of
+            # previous versions do not store it: -B is used).
+            block_size = struct.unpack("i", header[12:16])[0]
+            if block_size != self.block_size:
+                logging.info(f"Using the block size of the code-stream ({block_size}) instead of -B {self.block_size}")
+                self.block_size = block_size
+                if self.args.perceptual_quantization:
+                    self.resize_perceptual_tables()
 
         #
         # Decompress the indexes.
@@ -467,52 +485,48 @@ class CoDec(CT.CoDec):
         return decom_y
 
     def optimize_block_size(self):
+        '''Selects the block size (between 2 and 128) that minimizes
+        J = R + Lambda*D, where R is the rate (bits/pixel) of the
+        quantization indexes and D the RMSE of the reconstruction. The
+        selected block size is stored in the code-stream (see
+        encode_fn()). Before, the image was not padded (the block sizes
+        that do not divide the size of the image crashed), R was
+        measured in bytes (so Lambda depended on the size of the image)
+        and D was computed between the original image shifted by -128
+        and the reconstruction (not shifted).'''
         logging.debug("trace")
-        min = 1000000
-        img = self.encode_read().astype(np.float32)
-        img -= self.offset #np.average(img)
+        min_J = None
+        original = self.check_RGB(self.encode_read(), self.args.original).astype(np.float32)
+        height, width, _ = original.shape
+        best_block_size = self.block_size
         for block_size in [2**i for i in range(1, 8)]:
-            #block_size = 2**i
+            self.block_size = block_size
+            img = self.pad_and_center_to_multiple_of_block_size(original)
+            img = img - self.offset
             CT_img = from_RGB(img)
             DCT_img = space_analyze(CT_img, block_size, block_size)
             decom_img = get_subbands(DCT_img, block_size, block_size)
-            '''
-            subband_y_size = int(img.shape[0]/block_size)
-            subband_x_size = int(img.shape[1]/block_size)
-            for sb_y in range(block_size):
-                for sb_x in range(block_size):
-                    for c in range(3):
-                        subband = decom_img[sb_y*subband_y_size:(sb_y+1)*subband_y_size,
-                                            sb_x*subband_x_size:(sb_x+1)*subband_x_size,
-                                            c]
-                        logging.info(f"({sb_y},{sb_x},{c}) subband average = {np.average(subband)}")
- 
-            logging.info(f"subband_average")
-            '''
             decom_k = self.quantize_decom(decom_img)
             decom_k += self.offset
-            #decom_k[0:subband_y_size, 0:subband_x_size, 0] -= 128
-            if np.max(decom_k) > 255:
-                logging.warning(f"decom_k[{np.unravel_index(np.argmax(decom_k),decom_k.shape)}]={np.max(decom_k)}")
-            if np.min(decom_k) < 0:
-                logging.warning(f"decom_k[{np.unravel_index(np.argmin(decom_k),decom_k.shape)}]={np.min(decom_k)}")
             decom_k_bytes = self.compress(self.shift_to_unsigned(decom_k))
             decom_k_bytes.seek(0)
-            rate = len(decom_k_bytes.read())
+            rate = len(decom_k_bytes.read())*8/(height*width)
             decom_k -= self.offset
-            #decom_k[0:subband_y_size, 0:subband_x_size, 0] -= 128
             decom_y = self.dequantize_decom(decom_k)
             DCT_y = get_blocks(decom_y, block_size, block_size)
             CT_y = space_synthesize(DCT_y, block_size, block_size)
             y = to_RGB(CT_y)
             y += self.offset
+            self.original_shape = original.shape
+            y = self.remove_padding(y)
             y = np.clip(np.rint(y), 0, 255).astype(np.uint8)
-            RMSE = distortion.RMSE(img, y)
+            RMSE = distortion.RMSE(original, y)
             J = rate + self.Lambda*RMSE
-            logging.debug(f"J={J} for block_size={block_size}")
-            if J < min:
-                min = J
-                self.block_size = block_size
+            logging.info(f"block_size={block_size}: R={rate:.3f} bits/pixel, D={RMSE:.3f}, J={J:.3f}")
+            if min_J is None or J < min_J:
+                min_J = J
+                best_block_size = block_size
+        self.block_size = best_block_size
 
 if __name__ == "__main__":
     #parser.description = __doc__
