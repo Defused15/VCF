@@ -5,6 +5,7 @@ from skimage import io as skimage_io # pip install scikit-image
 import numpy as np
 import pywt # pip install pywavelets
 import os
+import struct
 import logging
 import main
 import parser
@@ -56,6 +57,12 @@ class CoDec(CT.CoDec):
     def encode_fn(self, in_fn, out_fn):
         logging.debug("trace")
         img = self.check_RGB(self.encode_read_fn(in_fn), in_fn).astype(np.int16)
+        # The synthesis of pywt can return an image one pixel larger
+        # than the original one (in each dimension with an odd size,
+        # at each level): the original size is stored, as in 2D-DCT.
+        with open(f"{out_fn}_shape.bin", "wb") as file:
+            file.write(struct.pack("iii", *img.shape))
+        self.total_output_size += os.path.getsize(f"{out_fn}_shape.bin")
         img_128 = img #- 128 # Reduce the max val in LL
         #print(img_128)
         CT_img = from_RGB(img_128)
@@ -82,6 +89,13 @@ class CoDec(CT.CoDec):
         decom_y = decom_k
         decom_y = self.dequantize_decom_fn(decom_k, in_fn)
         CT_y = space_synthesize(decom_y, self.wavelet, self.levels)
+        # Remove the extra rows/columns of the synthesis (the code-streams
+        # of previous versions do not have <in_fn>_shape.bin).
+        if os.path.exists(f"{in_fn}_shape.bin"):
+            with open(f"{in_fn}_shape.bin", "rb") as file:
+                height, width, _ = struct.unpack("iii", file.read(12))
+            self.total_input_size += os.path.getsize(f"{in_fn}_shape.bin")
+            CT_y = CT_y[:height, :width]
 
         #compressed_k = self.decode_read()
         #k = self.decompress(compressed_k).astype(np.int16)
