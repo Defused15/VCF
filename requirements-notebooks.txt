@@ -1,0 +1,8 @@
+# Additional packages to run the notebooks locally (Colab already has them)
+# and to convert them to PDF with "make" in notebooks/:
+#   pip install -r requirements.txt -r requirements-notebooks.txt
+# Converting to PDF also needs pandoc and a LaTeX distribution with xelatex
+# (for example, apt install pandoc texlive-xetex texlive-fonts-recommended
+# texlive-plain-generic).
+jupyterlab
+nbconvert
