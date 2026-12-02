@@ -172,7 +172,7 @@ class CoDec(CT.CoDec):
         #print(np.max(LL), np.min(LL))
         #LL = self.compress(LL.astype(np.uint8))
         LL += 128
-        LL = self.compress(self.to_unsigned(LL, np.uint16, fn_subband))
+        LL = self.compress(self.shift_to_unsigned(LL, np.uint16, fn_subband))
         #LL = self.compress(LL.astype(np.int16))
         output_size = self.encode_write_fn(LL, fn_subband)
         resolution_index = self.levels
@@ -187,7 +187,7 @@ class CoDec(CT.CoDec):
                 #SP = io.BytesIO(spatial_resolution[subband_index])
                 subband = spatial_resolution[subband_index]
                 subband += 128
-                SP = self.compress(self.to_unsigned(subband, np.uint8, fn_subband))
+                SP = self.compress(self.shift_to_unsigned(subband, np.uint8, fn_subband))
                 #SP = self.compress_fn(spatial_resolution[subband_index].astype(np.uint8), fn)
                 #SP = self.compress(spatial_resolution[subband_index].astype(np.uint16))
                 #SP = self.compress(spatial_resolution[subband_index].astype(np.int16))
@@ -208,7 +208,7 @@ class CoDec(CT.CoDec):
         fn_subband = f"{fn}_LL_{self.levels}"
         LL = self.decode_read_fn(fn_subband)
         #LL = self.decompress_fn(LL, fn).astype(np.int16)
-        LL = self.decompress(LL).astype(np.int32)
+        LL = self.decompress(LL).astype(np.int32) - self.index_shift(fn_subband)
         LL -= 128
         #LL = self.decompress(LL).astype(np.uint16)
         decom = [LL]
@@ -221,7 +221,7 @@ class CoDec(CT.CoDec):
                 fn_subband = f"{fn}_{subband_name}_{resolution_index}"
                 subband = self.decode_read_fn(fn_subband)
                 #subband = self.decompress_fn(subband, fn).astype(np.int16)
-                subband = self.decompress(subband).astype(np.int32)
+                subband = self.decompress(subband).astype(np.int32) - self.index_shift(fn_subband)
                 subband -= 128
                 spatial_resolution.append(subband)
             decom.append(tuple(spatial_resolution))

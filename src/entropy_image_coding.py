@@ -69,6 +69,43 @@ class CoDec:
             raise ValueError(f"{fn}: the color and spatial transforms only support RGB images, and this one has transparency (RGBA). Remove the alpha channel first.")
         raise ValueError(f"{fn}: the color and spatial transforms only support RGB images, but the image has shape {img.shape} (grayscale?). Use an RGB image, or no_color_transform.py for grayscale images.")
 
+    def shift_to_unsigned(self, x, dtype=np.uint8, fn=None):
+        '''Converts the quantization indexes <x> of the code-stream <fn>,
+        already shifted with the fixed offset of the transform (for
+        example, +128 for deadzone), to an unsigned type (see
+        to_unsigned()). Before, the indexes that were still negative
+        (for example, with a small -q, AC coefficients < -128*Q) were
+        saturated to 0. Now, in that case, they are shifted by -min(x)
+        and this extra shift is written in <fn>_shift.bin (4 bytes,
+        counted in the output size), that the decoder reads with
+        index_shift(). When no extra shift is needed nothing changes
+        (the code-stream is the same as before), and a <fn>_shift.bin
+        of a previous run is removed. With fn=None (estimations of the
+        rate in memory) nothing is written.'''
+        min_val = np.min(x)
+        shift_fn = None if fn is None else f"{fn}_shift.bin"
+        if min_val < 0:
+            shift = int(-min_val)
+            x = x + shift
+            if shift_fn is not None:
+                with open(shift_fn, "wb") as f:
+                    f.write(np.int32(shift).tobytes())
+                self.total_output_size += os.path.getsize(shift_fn)
+                logging.info(f"{fn}: negative indexes (minimum {min_val}), shifted by {shift} (written in {shift_fn})")
+        elif shift_fn is not None and os.path.exists(shift_fn):
+            os.remove(shift_fn)
+        return self.to_unsigned(x, dtype, fn or "")
+
+    def index_shift(self, fn):
+        '''Extra shift of the indexes of the code-stream <fn> (see
+        shift_to_unsigned()), or 0 if <fn>_shift.bin does not exist.'''
+        shift_fn = f"{fn}_shift.bin"
+        if not os.path.exists(shift_fn):
+            return 0
+        self.total_input_size += os.path.getsize(shift_fn)
+        with open(shift_fn, "rb") as f:
+            return int(np.frombuffer(f.read(4), dtype=np.int32)[0])
+
     def to_unsigned(self, x, dtype=np.uint8, fn=""):
         '''Converts the (shifted) quantization indexes <x> to the
         smallest unsigned type, starting at <dtype>, that can represent

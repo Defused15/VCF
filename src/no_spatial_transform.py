@@ -47,7 +47,7 @@ class CoDec(CT.CoDec):
         #print(f"{CT_img.dtype} {np.min(CT_img)}, {np.max(CT_img)}")
         k = self.quantize_fn(CT_img, out_fn)#.astype(np.uint8)
         k += self.offset
-        k = self.to_unsigned(k, np.uint8, out_fn)
+        k = self.shift_to_unsigned(k, np.uint8, out_fn)
         logging.debug(f"{k.dtype} {np.min(k)}, {np.max(k)}")
         compressed_k = self.compress(k)
         output_size = self.encode_write_fn(compressed_k, out_fn)
@@ -66,7 +66,7 @@ class CoDec(CT.CoDec):
         compressed_k = self.decode_read_fn(in_fn)
         # The indexes are read as unsigned integers: convert them to
         # signed integers before removing the offset.
-        k = self.decompress(compressed_k).astype(np.int32)
+        k = self.decompress(compressed_k).astype(np.int32) - self.index_shift(in_fn)
         k -= self.offset
         CT_y = self.dequantize_fn(k, in_fn)
         y = to_RGB(CT_y)

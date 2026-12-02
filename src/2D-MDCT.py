@@ -482,15 +482,12 @@ class CoDec(CT.CoDec):
         if self.args.quantizer == "LloydMax":
             # LloydMax returns indices in [0, QSS-1], which fits in uint8 if QSS <= 256
             # No offset needed, just ensure proper type
-            if self.args.QSS <= 256:
-                decom_k = np.clip(decom_k, 0, 255).astype(np.uint8)
-            else:
-                # For QSS > 256, use uint16
-                decom_k = np.clip(decom_k, 0, 65535).astype(np.uint16)
+            decom_k = self.to_unsigned(decom_k, np.uint8, out_fn)
         else:
-            # Deadzone quantizer: add offset and clip to [0, 255]
+            # Deadzone quantizer: add offset. Before, the indexes were
+            # clipped to [0, 255].
             decom_k += self.offset
-            decom_k = np.clip(decom_k, 0, 255).astype(np.uint8)
+            decom_k = self.shift_to_unsigned(decom_k, np.uint8, out_fn)
 
         decom_k = self.compress(decom_k)
         output_size = self.encode_write_fn(decom_k, out_fn)
@@ -527,10 +524,10 @@ class CoDec(CT.CoDec):
         # Handle different quantizers appropriately in decode
         if self.args.quantizer == "LloydMax":
             # LloydMax: indices are already in correct range, no offset to remove
-            decom_k = decom_k.astype(np.int16)
+            decom_k = decom_k.astype(np.int32)
         else:
             # Deadzone: remove offset
-            decom_k = decom_k.astype(np.int16)
+            decom_k = decom_k.astype(np.int32) - self.index_shift(in_fn)
             decom_k -= self.offset
 
         # DEBUG: Print after decompression

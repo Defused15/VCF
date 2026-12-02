@@ -466,8 +466,8 @@ class CoDec(CT.CoDec):
         #
         # Compress in memory.
         #
-        decom_k = np.clip(decom_k, 0, 255)
-        decom_k = decom_k.astype(np.uint8)
+        # Before, the indexes were clipped to [0, 255].
+        decom_k = self.shift_to_unsigned(decom_k, np.uint8, out_fn)
         #print("----------_", decom_k, decom_k.shape)
         #decom_k = np.clip(decom_k, 0, 255).astype(np.uint8)
         decom_k = self.compress(decom_k)
@@ -509,7 +509,7 @@ class CoDec(CT.CoDec):
         #
         # Restore original range of the quantization indexes.
         #
-        decom_k = decom_k.astype(np.int16)
+        decom_k = decom_k.astype(np.int32) - self.index_shift(in_fn)
         #print("----------_", decom_k, decom_k.shape)
         #subband_y_size = int(decom_k.shape[0]/self.block_size)
         #subband_x_size = int(decom_k.shape[1]/self.block_size)
