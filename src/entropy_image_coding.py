@@ -239,7 +239,14 @@ class CoDec:
         logging.debug(f"trace img={img}")
         logging.debug(f"trace fn={fn}")
         try:
-            skimage_io.imsave(fn, img)
+            if img.dtype == np.uint16 and img.ndim == 3 and img.shape[2] in (3, 4):
+                # Pillow (used by skimage) cannot write 16-bit color
+                # images: OpenCV can (with BGR order).
+                code = cv.COLOR_RGB2BGR if img.shape[2] == 3 else cv.COLOR_RGBA2BGRA
+                if not cv.imwrite(fn, cv.cvtColor(img, code)):
+                    raise IOError(f"cv.imwrite() could not write {fn}")
+            else:
+                skimage_io.imsave(fn, img)
         except Exception as e:
             # Before, the exception was only logged, and the size of an
             # old file with the same name (or a FileNotFoundError) was
