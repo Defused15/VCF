@@ -551,7 +551,11 @@ class CoDec(CT.CoDec):
                     # Compute the KLT from the patches of this channel
                     lbt = LBT_Autoencoder(self.block_size)
                     lbt.train(patches)
-                    weights = lbt.get_weights()
+                    # The basis is side information: it is stored in
+                    # float16 (half the size of float32). The encoder
+                    # uses the same rounded basis as the decoder.
+                    weights = lbt.get_weights().astype(np.float16)
+                    lbt.set_weights(weights.astype(np.float32))
                     lbt_weights.append(weights)
 
                     # Apply the forward KLT
@@ -568,7 +572,7 @@ class CoDec(CT.CoDec):
 
             # Combine the transformed channels
             LBT_img = np.stack(transformed_channels, axis=2)
-            lbt_weights = np.array(lbt_weights, dtype=np.float32)  # Shape: (3, D, D)
+            lbt_weights = np.array(lbt_weights, dtype=np.float16)  # Shape: (3, D, D)
 
             # Save the learned weights for the decoder
             #try:
@@ -708,7 +712,9 @@ class CoDec(CT.CoDec):
                     expected_size = 3 * dim * dim * 4  # 3 channels, dim x dim, float32 (4 bytes)
                     #if len(weights_data) != expected_size:
                     #    raise ValueError(f"Corrupt weights file: expected size {expected_size}, received {len(weights_data)}")
-                    lbt_weights = np.frombuffer(weights_data, dtype=np.float32).reshape(3, dim, dim)
+                    # float16 (or float32 in the code-streams of
+                    # previous versions).
+                    lbt_weights = np.asarray(weights_data, dtype=np.float32).reshape(3, dim, dim)
             except (IOError, ValueError, struct.error) as e:
                 raise IOError(f"Error reading the weights file: {in_fn}_weights.npz: {e}")
 
